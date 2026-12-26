@@ -68,6 +68,46 @@ macro_rules! register_assets {
     };
 }
 
+/// Build the asset-serving router for `A` under `prefix` (e.g.
+/// `"dist"`), without binding or blocking. [`serve`] is exactly
+/// this router handed to [`serve_router`]; compose this router
+/// with your own routes when the app needs more than static
+/// assets on the same port, for example:
+///
+/// ```rust,ignore
+/// let app = Router::new()
+///     .route("/rpc", get(rpc_websocket))
+///     .merge(docker_embed_tiny_http_service::assets_router::<Assets>("dist"));
+/// docker_embed_tiny_http_service::serve_router("127.0.0.1", 3000, app)?;
+/// ```
+///
+/// The returned router already has its state applied, so it
+/// merges into an app router regardless of that router's state
+/// type. `/` maps to `<prefix>/index.html`.
+pub fn assets_router<A: EmbeddedAssets + 'static>(prefix: &str) -> Router {
+    Router::new()
+        .fallback(handle::<A>)
+        .with_state(prefix.trim_matches('/').to_string())
+}
+
+/// Serve any axum `Router` (for example [`assets_router`] merged
+/// with application routes) on `host`/`port` until killed.
+///
+/// Synchronous from the caller's point of view, like [`serve`]:
+/// this builds its own tokio runtime and blocks in
+/// `axum::serve`, so plain `fn main()` binaries need no async
+/// plumbing. Returns `Err` only when the runtime or bind fails.
+pub fn serve_router(host: &str, port: u16, app: Router) -> io::Result<()> {
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            let listener = tokio::net::TcpListener::bind((host, port)).await?;
+            println!("serving at http://{host}:{port} (Ctrl-C to stop)");
+            axum::serve(listener, app).await
+        })
+}
+
 /// Serve `A` under `prefix` (e.g. `"dist"`) until killed.
 ///
 /// `host`/`port` are the bind address; `prefix` is the staged key
@@ -79,17 +119,7 @@ macro_rules! register_assets {
 /// plumbing. Returns `Err` only when the runtime or bind fails;
 /// per-request misses are 404 responses, not errors.
 pub fn serve<A: EmbeddedAssets + 'static>(host: &str, port: u16, prefix: &str) -> io::Result<()> {
-    tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()?
-        .block_on(async {
-            let app = Router::new()
-                .fallback(handle::<A>)
-                .with_state(prefix.trim_matches('/').to_string());
-            let listener = tokio::net::TcpListener::bind((host, port)).await?;
-            println!("serving embedded assets at http://{host}:{port} (Ctrl-C to stop)");
-            axum::serve(listener, app).await
-        })
+    serve_router(host, port, assets_router::<A>(prefix))
 }
 
 async fn handle<A: EmbeddedAssets>(
