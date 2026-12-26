@@ -13,7 +13,10 @@
 # directory on the host, keyed `dist/...` in the binary. No
 # `docker run`, no `docker cp`, no container left behind. The build
 # context is this `container/` directory so the WASM stage can see
-# the Rust crates next to the frontend.
+# the Rust crates next to the frontend. The crates are real nested
+# crates with their own Cargo.toml (the contract crate is
+# published separately, see the example README); the workspace
+# root manifest is `workspace.toml`, copied into place below.
 
 # --- Stage 1: build the Muxio WASM client with wasm-bindgen ----------
 FROM rust:1-slim-bookworm AS wasm-build
@@ -32,13 +35,9 @@ RUN apt-get update \
 WORKDIR /src
 COPY service-definition ./service-definition
 COPY wasm-client ./wasm-client
+COPY workspace.toml ./Cargo.toml
 
-# The crates are normally members of the repo-root workspace; inside
-# this image a minimal synthesized workspace root lets the same
-# manifests build standalone (path dep ../service-definition resolves
-# exactly as on the host).
-RUN printf '[workspace]\nmembers = ["service-definition", "wasm-client"]\nresolver = "2"\n' > Cargo.toml \
- && cargo build --release --target wasm32-unknown-unknown -p hello-wasm-client \
+RUN cargo build --release --target wasm32-unknown-unknown -p hello-wasm-client \
  && wasm-bindgen --target web \
       --out-dir /out/wasm \
       target/wasm32-unknown-unknown/release/hello_wasm_client.wasm

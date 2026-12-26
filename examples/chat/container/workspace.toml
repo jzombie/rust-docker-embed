@@ -1,0 +1,3 @@
+[workspace]
+members = ["service-definition", "wasm-client"]
+resolver = "2"

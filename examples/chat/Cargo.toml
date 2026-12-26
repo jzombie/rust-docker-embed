@@ -3,7 +3,7 @@ name = "docker-embed-chat-example"
 version.workspace = true
 edition.workspace = true
 description = "Chat app: Vite + React frontend and Rust/WASM Muxio client built in Docker, talking RPC to the Rust service in the same binary; debug builds proxy to the Vite dev server, release builds serve the embedded app"
-publish = false
+include = ["src/**/*", "build.rs", "README.md", "container/*", "container/**/*", "prebuilt/*", "prebuilt/**/*"]
 
 [dependencies]
 axum = { version = "0.8", features = ["ws"] }
@@ -13,7 +13,7 @@ docker-embed.workspace = true
 docker-embed-tiny-http-service.workspace = true
 futures-executor = "0.3"
 futures-util = "0.3"
-hello-service-definition = { path = "container/service-definition" }
+hello-service-definition = { path = "container/service-definition", version = "0.1.0" }
 muxio-rpc-service-caller = "=0.17.5-alpha"
 muxio-rpc-service-endpoint = "=0.17.5-alpha"
 muxio-sync-rpc-server = "=0.17.5-alpha"

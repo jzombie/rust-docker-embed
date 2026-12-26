@@ -3,7 +3,6 @@ name = "hello-service-definition"
 version = "0.1.0"
 edition = "2024"
 description = "Shared Muxio RPC contract between the Rust binary (server) and the WASM frontend client"
-publish = false
 
 [dependencies]
 bitcode = "0.6.9"

@@ -124,6 +124,16 @@ cargo test -p hello-service-definition             # contract round-trips
 Embedded-asset tests are compiled only in release builds, because
 debug builds embed nothing by design.
 
+## Publishing
+
+This crate is publishable: `prebuilt/` (with its `.oxdock_hash`)
+is force-included in the package and `container/` ships as plain
+files (see Shared contract above), so a downstream registry build
+validates the fingerprint against the packaged context and embeds
+the staged assets without running Docker. Build the release embed
+first (`cargo build --release`) so `prebuilt/` is current, then
+publish as usual.
+
 ## Troubleshooting
 
 - **`docker not found` / daemon errors** - install Docker
