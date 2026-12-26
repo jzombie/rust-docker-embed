@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 #
-# Minimal generic container: no base image to pull, no build steps —
+# Minimal generic container: no base image to pull, no build steps;
 # the final (only) stage is a pure scratch export stage whose
 # filesystem is exactly the tree docker-embed embeds:
 #   /hello.txt, /sub/data.txt

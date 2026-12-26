@@ -30,11 +30,11 @@ What you get: correct `Content-Type`/`Content-Length`,
 `ETag`/`If-None-Match` from each asset's OxDock SHA-256, immutable
 caching for hashed `assets/` files, `no-cache` otherwise, SPA
 fallback to `index.html` for extensionless paths, and traversal
-rejection — all served by axum, behind a synchronous `serve` API
+rejection, all served by axum, behind a synchronous `serve` API
 (it builds its own tokio runtime, so callers stay in plain
 `fn main()`). Listing or otherwise inventorying the embedded
 tree is your binary's own concern via the generated accessor's
 `iter`/`get`.
 
-Outgrow it? Drop down to axum directly with your own handler —
+Outgrow it? Drop down to axum directly with your own handler;
 the assets still come from the same generated `Assets::get`.

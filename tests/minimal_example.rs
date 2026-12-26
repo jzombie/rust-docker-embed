@@ -1,6 +1,6 @@
 //! End-to-end test: build the `examples/minimal` fixture (a generic
 //! scratch Dockerfile) through the real `docker_embed!` macro and
-//! verify the exported tree is embedded — including that editing a
+//! verify the exported tree is embedded, including that editing a
 //! file inside the multi-segment Docker context invalidates the
 //! OxDock fingerprint and rebuilds.
 //!

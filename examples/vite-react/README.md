@@ -11,14 +11,14 @@ embedded into a Rust binary by
 `docker-embed-tiny-http-service` crate (axum underneath).
 
 ```sh
-cargo run -p docker-embed-vite-react-example            # serves on 127.0.0.1:3000
+cargo run -p docker-embed-vite-react-example            # serves the embedded app on 127.0.0.1:3000
 cargo run -p docker-embed-vite-react-example -- --port 8080
 ```
 
-Needs a running Docker daemon for the build only (first build pulls
+Needs a running Docker daemon to build (first build pulls
 `node:22-alpine` and runs `npm ci` inside the container; subsequent
 builds reuse Docker's layer cache and OxDock's fingerprint). The
-resulting binary needs neither Docker nor Node.js at runtime.
+binary needs neither Docker nor Node.js at runtime.
 
 Layout:
 
@@ -43,8 +43,8 @@ build.rs              docker_embed::watch("container")
 
 Edit anything under `container/` and `cargo run` again: the
 `build.rs` watch re-runs the expansion and OxDock's fingerprint
-re-runs the Docker build. For day-to-day frontend work you'd run
-Vite's own dev server in Docker instead — see `--dev` mode in
-`rust-docker-inject-example` — but for a barebones proof that any
-Dockerfile's export stage can ship inside a Rust binary, this is
-the whole story.
+re-runs the Docker build.
+
+No dev mode here, deliberately: this example only proves the
+embedding. For day-to-day frontend work, run Vite's own dev
+server in Docker instead.

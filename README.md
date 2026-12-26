@@ -2,11 +2,10 @@
 
 **Any Dockerfile, built at compile time, embedded in your Rust binary.**
 
-`docker-embed` extracts the pipeline from
-[`rust-docker-inject-example`](https://github.com/jzombie/rust-docker-inject-example)
-— Docker builds the artifact, OxDock fingerprints/stages it, the
-bytes ship inside the binary — and makes it work for *generic*
-Dockerfiles, not just that repo's Vite/React frontend.
+`docker-embed` extracts a proven pipeline: Docker builds the
+artifact, OxDock fingerprints/stages it, the bytes ship inside
+the binary, and it works for *generic* Dockerfiles, not just
+one Vite/React frontend.
 
 OxDock is still the backend. `docker_embed!` is a thin proc-macro
 that validates your parameters and generates one
@@ -51,8 +50,8 @@ FROM scratch AS export
 COPY --from=build /app/dist/ /
 ```
 
-Anything copied into that stage is what gets embedded — nothing
-else. This works for any artifact-producing build: a Vite/Hugo
+Anything copied into that stage is what gets embedded, and
+nothing else. This works for any artifact-producing build: a Vite/Hugo
 static site, a Go binary plus assets, generated WASM, protobuf
 output, a single `FROM scratch` file copy (see
 `examples/minimal/`).
@@ -65,7 +64,7 @@ order; duplicates and unknown fields are compile errors.
 | Field | Default | Meaning |
 |---|---|---|
 | `name` | `Assets` | Generated embedded-assets struct |
-| `context` | — (required) | Manifest-relative Docker build context directory |
+| `context` | (required) | Manifest-relative Docker build context directory |
 | `out_dir` | `"prebuilt"` | OxDock staging directory, manifest-relative |
 | `dockerfile` | `"Dockerfile"` | Path relative to `context` |
 | `dest` | `"dist"` | Single-segment export dir under `context`; Docker writes `<context>/<dest>/` on the host, assets are keyed `<dest>/…` in the binary |
@@ -75,7 +74,7 @@ order; duplicates and unknown fields are compile errors.
 | `build_args` | `[]` | `--build-arg` values, in order; `{{ env:NAME }}` templates expand |
 | `docker_args` | `[]` | Verbatim extra `docker build` argv (escape hatch: `--pull`, `--network=none`, `--secret …`) |
 | `inherit_env` | `[CARGO_PKG_NAME]` always first | Host env vars OxDock inherits for `{{ env:NAME }}` templates; deduplicated |
-| `assert_contains` | none | `(file, needle)` or list of pairs `[("a", "x"), ("b", "y")]` — fail the compile unless each `<dest>/<file>` contains its `needle` |
+| `assert_contains` | none | `(file, needle)` or list of pairs `[("a", "x"), ("b", "y")]`; fail the compile unless each `<dest>/<file>` contains its `needle` |
 
 Paths are manifest-relative, forward-slash only, and may not contain
 `..` segments. `dest` must be one segment. Validation failures are
@@ -88,7 +87,7 @@ The generated OxDock script:
 1. Probes for `docker` on the host `PATH` (`IS_EXEC`) and fails the
    compile with an install hint when missing. The daemon must be
    running; `docker build` errors surface as compile errors.
-2. Deletes the previous export directory — **only** when it carries
+2. Deletes the previous export directory, **only** when it carries
    the `.docker-embed-export` sentinel marker written after every
    successful build. A `dest` that points at a real source directory
    refuses to be deleted instead of `rm -rf`-ing your sources.
@@ -104,7 +103,7 @@ The generated OxDock script:
 OxDock fingerprints the script plus its statically discoverable
 inputs. The generated `COPY` source is templated on the dest
 segment (`<context>/{{ $DEST_SEGMENT }}`) so the fingerprint walker
-tracks the literal `<context>/` head — editing *anything* in the
+tracks the literal `<context>/` head, so editing *anything* in the
 context (Dockerfile, sources, lockfiles) re-runs the Docker build,
 while an unchanged tree reuses `prebuilt/` and skips Docker
 entirely. Force a rebuild any time with:
@@ -115,7 +114,7 @@ OXDOCK_EMBED_FORCE_REBUILD=1 cargo build
 
 Consequences worth knowing:
 
-- **`dest` lives inside `context`** — that's what makes the literal
+- **`dest` lives inside `context`:** that's what makes the literal
   head work. Add it to your `.dockerignore` (it's a build output,
   never an input) and to `.gitignore`.
 - **Host-side build clutter churns the fingerprint.** A host
@@ -132,26 +131,25 @@ Consequences worth knowing:
   re-expands the macro.
 - **Publishing:** if you publish a crate that uses this macro,
   downstream builds from the registry need the staged `prebuilt/`
-  tree (with its `.oxdock_hash`) vendored in your package — the
-  standard OxDock publishing story. Binary/application crates can
+  tree (with its `.oxdock_hash`) vendored in your package; that
+  is the standard OxDock publishing story. Binary/application crates can
   simply gitignore `prebuilt/` and `dest/` and regenerate locally.
 
 ## Deliberate non-goals
 
-- **Runtime container management** — nothing here runs containers at
+- **Runtime container management:** nothing here runs containers at
   runtime. Extracting files from arbitrary *prebuilt images* (as
   opposed to building a Dockerfile's export stage) is also out of
   scope for now; the export-stage contract is the v1 surface.
-- **Dev servers / compose** — live-reload proxies, HMR forwarding,
-  and `docker compose` lifecycles stay application territory (see
-  `--dev` in `rust-docker-inject-example`).
-- **Serving** — `docker-embed` embeds bytes and hands you
+- **Dev servers / compose:** live-reload proxies, HMR forwarding,
+  and `docker compose` lifecycles stay application territory.
+- **Serving:** `docker-embed` embeds bytes and hands you
   `get`/`iter` (each asset carries its OxDock SHA-256 metadata).
   For the common case, the extracted `docker-embed-tiny-http-service`
   crate in this workspace (`services/tiny-http-service/`) provides
   a tiny HTTP service over that accessor, powered by axum
-  underneath — content types, ETag revalidation, immutable
-  hashed-asset caching, SPA fallback — behind a synchronous
+  underneath (content types, ETag revalidation, immutable
+  hashed-asset caching, SPA fallback), behind a synchronous
   `serve` API. Anything beyond that remains your server's job.
 
 ## Examples
@@ -175,9 +173,9 @@ cargo run -p docker-embed-minimal-example
 cargo test            # unit tests + e2e fixture (skips without Docker)
 ```
 
-The e2e test builds `examples/minimal/` — a `FROM scratch`
-Dockerfile under a multi-segment, hyphenated context
-(`assets/my-container`) — through the real macro, then edits a file
+The e2e test builds `examples/minimal/` (a `FROM scratch`
+Dockerfile under a multi-segment, hyphenated context,
+`assets/my-container`) through the real macro, then edits a file
 inside the context and asserts the fingerprint invalidates and the
 new bytes are embedded. It needs a running Docker daemon and skips
 cleanly without one; the first run also compiles the OxDock macro
@@ -186,9 +184,9 @@ stack.
 ## Status
 
 0.1.0-alpha, pre-release. All workspace crates inherit this version
-from `[workspace.package]` in the root `Cargo.toml` — bump it there
+from `[workspace.package]` in the root `Cargo.toml`; bump it there
 only. Dependencies likewise live once in `[workspace.dependencies]`.
 The crate pins `oxdock = "0.58.0-alpha"` (macros-only) and bumps in
 lockstep with it. License is
 TBD before any publish (sibling OxDock crates use Apache-2.0).
-Not yet committed anywhere — left open for review.
+Not yet committed anywhere; left open for review.

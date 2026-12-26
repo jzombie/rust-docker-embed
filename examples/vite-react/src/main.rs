@@ -19,7 +19,7 @@ docker_embed! {
 
 // Register Assets as the service's asset source. Expands to a
 // plain `impl EmbeddedAssets for Assets` delegating to
-// `Assets::get` — see the macro's docs in docker-embed-tiny-http-service.
+// `Assets::get`; see the macro's docs in docker-embed-tiny-http-service.
 docker_embed_tiny_http_service::register_assets!(Assets);
 
 #[derive(Parser)]

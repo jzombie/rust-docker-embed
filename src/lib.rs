@@ -7,8 +7,8 @@
 //! copies only the exported tree into OxDock's fingerprinted snapshot
 //! staging (`prebuilt/` by default), and bakes every staged file into
 //! the binary behind a generated `get`/`iter` accessor. OxDock remains
-//! the backend — fingerprinting, caching, staging, and codegen are all
-//! OxDock's; this crate only generates the script and guards the
+//! the backend: fingerprinting, caching, staging, and codegen are
+//! all OxDock's; this crate only generates the script and guards the
 //! footguns (stale-export deletion, `dest` shape) that the raw example
 //! pipeline leaves to each user.
 //!
@@ -66,7 +66,7 @@ use std::path::Path;
 ///
 /// Call this from your `build.rs` with your Docker build context so
 /// that editing any file inside it (Dockerfile, frontend sources,
-/// WASM crates, …) re-runs your crate's compilation — and with it the
+/// WASM crates, …) re-runs your crate's compilation, and with it the
 /// `docker_embed!` expansion, which then decides via OxDock's own
 /// fingerprint whether Docker actually needs to re-run. Without this,
 /// Cargo reports the crate "fresh" and keeps stale embedded assets,

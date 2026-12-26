@@ -7,18 +7,17 @@
 //! user values interpolated as literals, path tokens, or argv
 //! repetitions.
 //!
-//! The generated script is the extracted core of the
-//! `rust-docker-inject-example` pipeline:
+//! The generated script is the pipeline:
 //!
 //! 1. probe for the `docker` CLI under `WORKSPACE SYSTEM` and fail the
 //!    compile with an actionable message when it is missing;
-//! 2. under `WORKSPACE LOCAL`, delete the previous export directory —
+//! 2. under `WORKSPACE LOCAL`, delete the previous export directory,
 //!    but only when it carries the `.docker-embed-export` sentinel
 //!    marker this macro writes after every successful build, so a
 //!    misconfigured `dest` can never `rm -rf` a source directory;
 //! 3. `docker build --output type=local,dest=<context>/<dest>` against
 //!    the real checkout (BuildKit exports the target stage's
-//!    filesystem — the Dockerfile contract is a final pure `scratch`
+//!    filesystem; the Dockerfile contract is a final pure `scratch`
 //!    export stage, or `--target` naming one);
 //! 4. write the sentinel marker into the export, then copy *only* the
 //!    artifact tree into the OxDock snapshot under
@@ -70,8 +69,8 @@ fn generate_tokens(norm: &Normalized) -> TokenStream2 {
     // Only the artifact tree enters the snapshot. The COPY source is
     // templated on the dest segment on purpose: OxDock's fingerprint
     // walker tracks the literal directory head of the source
-    // (`<context>/`), so editing any Docker input re-runs this script
-    // — a plain `<context>/<dest>` source would track only the
+    // (`<context>/`), so editing any Docker input re-runs this script.
+    // A plain `<context>/<dest>` source would track only the
     // previous build's outputs (circular), and a bare `RUN docker`
     // is opaque to the fingerprint.
     // COPY args are quoted template literals: bare template groups
@@ -84,7 +83,7 @@ fn generate_tokens(norm: &Normalized) -> TokenStream2 {
     // Workspace-member crates: OxDock resolves LOCAL against the
     // git/workspace root, so descend into this crate's directory
     // first (in the DSL: PATH_JOIN(prefix, ".") + WORKDIR; an empty
-    // prefix resolves to "." — the LOCAL root itself).
+    // prefix resolves to "." (the LOCAL root itself).
     let workdir =
         quote!(LET $workdir : STRING = PATH_JOIN($WORKDIR_PREFIX, "."); WORKDIR "{{ $workdir }}";);
 
@@ -99,7 +98,7 @@ fn generate_tokens(norm: &Normalized) -> TokenStream2 {
     );
 
     // TODO(oxdock): the token walker reconstructs `LIST<STRING> =`
-    // with `>` and `=` adjacent, which lexes as the `>=` operator —
+    // with `>` and `=` adjacent, which lexes as the `>=` operator,
     // hence the TYPE aliases above (generic type ends at `;`) and
     // statement-terminating `;` throughout the generated DSL.
     quote! {
@@ -189,8 +188,8 @@ fn expand_inner(input: &MacroInput) -> syn::Result<TokenStream2> {
     let out_dir = LitStr::new(&norm.out_dir, input.out_dir_span());
     // Emit braced DSL, not a string literal.
     // TODO(oxdock): quote!-synthesized tokens share one call-site
-    // span, while OxDock's walker splits statements by span lines —
-    // generated DSL relies on its command/sticky-token reconstruction
+    // span, while OxDock's walker splits statements by span lines,
+    // so generated DSL relies on its command/sticky-token reconstruction
     // when spans coincide. Span-preserving synthesis upstream would
     // remove that coupling.
     let script_inner = generate_tokens(&norm);
@@ -475,7 +474,7 @@ struct Normalized {
     assert_contains: Vec<(String, String)>,
     /// Manifest directory relative to the root OxDock resolves
     /// `WORKSPACE LOCAL` against (git root, else manifest dir), when
-    /// the two differ — emitted as a `WORKDIR` prefix so
+    /// the two differ, emitted as a `WORKDIR` prefix so
     /// manifest-relative paths work for workspace-member crates.
     local_workdir: Option<String>,
 }
@@ -635,7 +634,7 @@ fn oxdock_local_root(manifest_dir: &Path) -> PathBuf {
 /// repository). Emitted as a `WORKDIR` prefix in the generated
 /// script's LOCAL section: execution then resolves manifest-relative
 /// paths under the crate directory, while the fingerprinted COPY
-/// source stays manifest-relative — which is the root OxDock's
+/// source stays manifest-relative, which is the root OxDock's
 /// fingerprint walker resolves tracked inputs against. When the
 /// crate is the LOCAL root itself (root-package crates), there is
 /// nothing to emit.
@@ -727,7 +726,7 @@ fn normalize_rel_path(value: &str, span: Span, field: &str) -> syn::Result<Strin
     Ok(segments.join("/"))
 }
 
-/// Reject literal whitespace outside `{{ ... }}` templates — a tag,
+/// Reject literal whitespace outside `{{ ... }}` templates: a tag,
 /// target, or platform containing a real space can never be a valid
 /// single `docker build` argument, while template syntax legitimately
 /// contains spaces that expand away.

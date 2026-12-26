@@ -50,9 +50,8 @@ pub trait EmbeddedAssets {
 
 /// Register a `docker_embed!`-generated accessor type as an
 /// [`EmbeddedAssets`] source for [`serve`]. This macro does exactly
-/// one repetitive thing —
-/// adapt OxDock's generated `EmbeddedFile` to this crate's
-/// [`Asset`] shape — and expands to precisely:
+/// one repetitive thing: adapt OxDock's generated `EmbeddedFile`
+/// to this crate's [`Asset`] shape, and expands to precisely:
 ///
 /// ```rust,ignore
 /// impl EmbeddedAssets for Assets {
@@ -87,8 +86,8 @@ macro_rules! register_assets {
 /// prefix of the exported tree (`<dest>` from the
 /// `docker_embed!` invocation), and `/` maps to
 /// `<prefix>/index.html`. Synchronous from the caller's point of
-/// view — it builds its own tokio runtime and blocks in
-/// `axum::serve` — so plain `fn main()` binaries need no async
+/// view (it builds its own tokio runtime and blocks in
+/// `axum::serve`), so plain `fn main()` binaries need no async
 /// plumbing. Returns `Err` only when the runtime or bind fails;
 /// per-request misses are 404 responses, not errors.
 pub fn serve<A: EmbeddedAssets + 'static>(host: &str, port: u16, prefix: &str) -> io::Result<()> {
