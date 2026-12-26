@@ -35,6 +35,8 @@ docker_embed! {
 
 // Keys are `<dest>/…` paths inside the binary.
 let index = SiteAssets::get("dist/index.html").unwrap();
+# let _ = std::fs::remove_dir_all("prebuilt");
+# let _ = std::fs::remove_dir_all(".docker-embed");
 ```
 
 Changing a file in the Docker context rebuilds Docker
