@@ -147,8 +147,27 @@ Consequences worth knowing:
   `--dev` in `rust-docker-inject-example`).
 - **Serving** — `docker-embed` embeds bytes and hands you
   `get`/`iter` (each asset carries its OxDock SHA-256 metadata).
-  Static-file serving, SPA fallback, and content types are your
-  server's job.
+  For the common case, the extracted `docker-embed-tiny-http-service`
+  crate in this workspace (`services/tiny-http-service/`) provides a tiny std-only
+  server over that accessor — content types, ETag revalidation,
+  immutable hashed-asset caching, SPA fallback — with no
+  dependencies. Anything beyond that remains your server's job.
+
+## Examples
+
+Both examples are workspace members but **not** default members
+(building either runs `docker build`), so run them by package name:
+
+```sh
+# Barebones Vite + React app, served by a tiny std-only web server
+# in the binary (the "show it working" demo):
+cargo run -p docker-embed-vite-react-example
+cargo run -p docker-embed-vite-react-example -- --port 8080
+cargo run -p docker-embed-vite-react-example -- --list
+
+# Minimal scratch-Dockerfile fixture (also the e2e test fixture):
+cargo run -p docker-embed-minimal-example
+```
 
 ## Tests
 

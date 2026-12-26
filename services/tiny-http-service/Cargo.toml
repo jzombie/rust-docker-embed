@@ -1,0 +1,7 @@
+[package]
+name = "docker-embed-tiny-http-service"
+version.workspace = true
+edition.workspace = true
+description = "Tiny std-only HTTP server for assets embedded by docker-embed (generic over the generated accessor type)"
+
+[dependencies]

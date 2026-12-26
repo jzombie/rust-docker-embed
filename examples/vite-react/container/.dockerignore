@@ -1,0 +1,6 @@
+# Build outputs, never build inputs. `dist/` is the persistent
+# export directory docker-embed builds into; `node_modules/` must
+# never enter the context from the host (it would churn OxDock's
+# fingerprint and shadow the container's own `npm ci`).
+dist/
+node_modules/

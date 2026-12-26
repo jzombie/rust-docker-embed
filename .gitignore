@@ -3,4 +3,8 @@
 /examples/minimal/target
 /examples/minimal/prebuilt
 /examples/minimal/assets/my-container/dist
+/examples/vite-react/target
+/examples/vite-react/prebuilt
+/examples/vite-react/container/dist
+/examples/vite-react/container/node_modules
 .DS_Store
