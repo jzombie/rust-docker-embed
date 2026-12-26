@@ -217,7 +217,7 @@ pub fn start(config: &ViteDevConfig) -> Result<ViteDevServer, String> {
                 break Err("the Vite dev runner thread exited unexpectedly".to_string());
             }
         }
-        if TcpStream::connect(("127.0.0.1", config.dev_port)).is_ok() {
+        if dev_server_responds(config.dev_port) {
             break Ok(());
         }
         if Instant::now() >= deadline {
@@ -279,6 +279,29 @@ fn stop_container(manifest_dir: &Path, container: &str) {
     let _ = run_steps_with_lazy_snapshot(&root, &steps, io);
 }
 
+/// True once something on the dev port answers an HTTP request.
+/// A bare TCP connect is not enough: Docker's published-port
+/// forwarder can accept connections before Vite is listening, and
+/// the browser (opened as soon as serving starts) would then get
+/// the proxy's 502 "upstream is not reachable" response.
+fn dev_server_responds(port: u16) -> bool {
+    use std::io::{Read, Write};
+
+    let mut stream = match TcpStream::connect(("127.0.0.1", port)) {
+        Ok(stream) => stream,
+        Err(_) => return false,
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+    if stream
+        .write_all(b"GET / HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n")
+        .is_err()
+    {
+        return false;
+    }
+    let mut buf = [0u8; 5];
+    matches!(stream.read_exact(&mut buf), Ok(())) && &buf == b"HTTP/"
+}
+
 fn guarded_root(manifest_dir: &Path) -> Result<GuardedPath, String> {
     let text = manifest_dir.to_str().ok_or_else(|| {
         format!(
@@ -337,5 +360,36 @@ mod tests {
             matches!(start(&config), Err(message) if message.contains("not found")),
             "expected a missing-frontend error"
         );
+    }
+
+    #[test]
+    fn readiness_requires_an_http_response() {
+        // Nothing listening: not ready.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let silent_port = listener.local_addr().unwrap().port();
+        drop(listener);
+        assert!(!dev_server_responds(silent_port));
+
+        // A listener that accepts TCP but never speaks HTTP is
+        // still not ready (the published-port forwarder case).
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let silent_port = listener.local_addr().unwrap().port();
+        let accept_thread = std::thread::spawn(move || {
+            let _stream = listener.accept().unwrap().0;
+            std::thread::sleep(Duration::from_secs(3));
+        });
+        assert!(!dev_server_responds(silent_port));
+        let _ = accept_thread.join();
+
+        // An HTTP response means ready, whatever the status.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let http_port = listener.local_addr().unwrap().port();
+        let serve_thread = std::thread::spawn(move || {
+            use std::io::Write;
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
+        });
+        assert!(dev_server_responds(http_port));
+        let _ = serve_thread.join();
     }
 }
