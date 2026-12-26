@@ -21,9 +21,9 @@ clap = { version = "4", features = ["derive"], optional = true }
 futures-executor = { version = "0.3", optional = true }
 futures-util = { version = "0.3", optional = true }
 mime_guess = { version = "2", optional = true }
-muxio-rpc-service-caller = { version = "=0.17.5-alpha", optional = true }
-muxio-rpc-service-endpoint = { version = "=0.17.5-alpha", optional = true }
-muxio-sync-rpc-server = { version = "=0.17.5-alpha", optional = true }
+muxio-rpc-service-caller = { version = "=0.18.0-alpha", optional = true }
+muxio-rpc-service-endpoint = { version = "=0.18.0-alpha", optional = true }
+muxio-sync-rpc-server = { version = "=0.18.0-alpha", optional = true }
 open = { version = "5", optional = true }
 oxdock = { workspace = true, optional = true }
 percent-encoding = { version = "2", optional = true }
