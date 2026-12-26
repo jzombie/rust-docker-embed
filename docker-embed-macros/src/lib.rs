@@ -27,6 +27,7 @@
 use proc_macro::TokenStream;
 use proc_macro2::{Span, TokenStream as TokenStream2};
 use quote::quote;
+use std::path::{Path, PathBuf};
 use syn::parse::{Parse, ParseStream};
 use syn::{Ident, LitStr, Token};
 use syn::{bracketed, parenthesized};
@@ -36,6 +37,12 @@ use syn::{bracketed, parenthesized};
 /// to delete that directory; it is stripped from the snapshot so it
 /// never reaches the embedded asset table.
 const MARKER_FILE: &str = ".docker-embed-export";
+
+/// Largest context file registered for Cargo dep-info tracking. The
+/// dummy `include_bytes!` reads the file at compile time, so huge
+/// inputs stay fingerprint-only (still hashed whenever the expansion
+/// runs for any other reason).
+const MAX_TRACKED_FILE_BYTES: u64 = 32 * 1024 * 1024;
 
 fn generate_tokens(norm: &Normalized) -> TokenStream2 {
     let span = Span::call_site();
@@ -192,6 +199,7 @@ fn expand_inner(input: &MacroInput) -> syn::Result<TokenStream2> {
         script_inner,
     ))
     .into();
+    let tracked = tracked_inputs_tokens(&norm, name);
     // Absolute path through the facade crate: consumers depend only on
     // `docker-embed`, which re-exports `oxdock_embed!`.
     Ok(quote! {
@@ -200,7 +208,76 @@ fn expand_inner(input: &MacroInput) -> syn::Result<TokenStream2> {
             out_dir: #out_dir,
             script: #script
         }
+        #tracked
     })
+}
+
+/// Dependency-tracking references for Cargo freshness: a dead static
+/// holding one `include_bytes!` per context file. Rustc records every
+/// `include_bytes!` path in dep-info, so editing a context file
+/// re-runs this crate's compilation (and thus this macro) with no
+/// consumer build.rs. The OxDock fingerprint then decides whether
+/// Docker itself re-runs. This emitted code is outside the DSL
+/// script, so script fingerprints (and vendored staging hashes) are
+/// unaffected.
+fn tracked_inputs_tokens(norm: &Normalized, name: &Ident) -> TokenStream2 {
+    match std::env::var_os("CARGO_MANIFEST_DIR") {
+        Some(manifest_dir) => tracked_inputs_in(norm, name, &PathBuf::from(manifest_dir)),
+        None => quote!(),
+    }
+}
+
+fn tracked_inputs_in(norm: &Normalized, name: &Ident, manifest_dir: &Path) -> TokenStream2 {
+    let context_dir = manifest_dir.join(&norm.context);
+    let out_dir_abs = manifest_dir.join(&norm.out_dir);
+    let mut files = Vec::new();
+    collect_context_files(&context_dir, &out_dir_abs, &mut files);
+    files.sort();
+    let span = Span::call_site();
+    let refs: Vec<TokenStream2> = files
+        .iter()
+        .map(|path| {
+            let lit = LitStr::new(&path.to_string_lossy(), span);
+            quote!(include_bytes!(#lit))
+        })
+        .collect();
+    let static_name = Ident::new(
+        &format!(
+            "__DOCKER_EMBED_TRACKED_INPUTS_{}",
+            name.to_string().to_uppercase()
+        ),
+        span,
+    );
+    quote! {
+        #[allow(dead_code)]
+        static #static_name: &[&[u8]] = &[#(#refs),*];
+    }
+}
+
+fn collect_context_files(dir: &Path, skip_abs: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut entries: Vec<_> = entries.flatten().collect();
+    entries.sort_by_key(|entry| entry.file_name());
+    for entry in entries {
+        let path = entry.path();
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
+        if metadata.is_dir() {
+            let clutter = matches!(
+                entry.file_name().to_str(),
+                Some("node_modules" | "target" | ".git" | ".docker-embed")
+            );
+            if clutter || path == skip_abs {
+                continue;
+            }
+            collect_context_files(&path, skip_abs, out);
+        } else if metadata.is_file() && metadata.len() <= MAX_TRACKED_FILE_BYTES {
+            out.push(path);
+        }
+    }
 }
 
 /// Parsed `docker_embed!` invocation. Fields may appear in any order,
@@ -929,6 +1006,35 @@ mod tests {
             has(&script, "PATH_JOIN(\".docker-embed\", $DEST_SEGMENT)"),
             "{script}"
         );
+    }
+
+    #[test]
+    fn tracked_inputs_cover_context_but_skip_clutter() {
+        let root =
+            std::env::temp_dir().join(format!("docker-embed-track-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let context = root.join("container");
+        std::fs::create_dir_all(context.join("sub")).expect("mkdir sub");
+        std::fs::create_dir_all(context.join("node_modules")).expect("mkdir node_modules");
+        std::fs::write(context.join("a.txt"), b"a").expect("write a");
+        std::fs::write(context.join("sub/b.txt"), b"b").expect("write b");
+        std::fs::write(context.join("node_modules/big.txt"), b"x").expect("write big");
+        std::fs::write(
+            context.join("huge.bin"),
+            vec![0u8; (MAX_TRACKED_FILE_BYTES + 1) as usize],
+        )
+        .expect("write huge");
+
+        let parsed = parse(r#"context: "container""#);
+        let norm = Normalized::validate(&parsed).expect("validate");
+        let tokens = tracked_inputs_in(&norm, &parsed.name, &root).to_string();
+        let _ = std::fs::remove_dir_all(&root);
+
+        assert!(tokens.contains("a.txt"), "{tokens}");
+        assert!(tokens.contains("b.txt"), "{tokens}");
+        assert!(tokens.contains("include_bytes"), "{tokens}");
+        assert!(!tokens.contains("node_modules"), "{tokens}");
+        assert!(!tokens.contains("huge.bin"), "{tokens}");
     }
 
     #[test]

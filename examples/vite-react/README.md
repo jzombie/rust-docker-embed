@@ -38,12 +38,12 @@ container/            everything container-related
     └── reportWebVitals.js
 src/main.rs           docker_embed! invocation + clap CLI + serve() call
 ../../services/tiny-http-service  the HTTP service crate (`docker-embed-tiny-http-service`, axum underneath)
-build.rs              docker_embed::watch("container")
 ```
 
-Edit anything under `container/` and `cargo run` again: the
-`build.rs` watch re-runs the expansion and OxDock's fingerprint
-re-runs the Docker build.
+Edit anything under `container/` and `cargo run` again: the macro
+emits dependency references to the context files, so Cargo re-runs
+the expansion and the fingerprint re-runs the Docker build. No
+`build.rs` needed.
 
 No dev mode here, deliberately: this example only proves the
 embedding. For day-to-day frontend work, run Vite's own dev

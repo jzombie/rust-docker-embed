@@ -7,6 +7,3 @@ description = "Minimal docker-embed fixture: a scratch Dockerfile whose exported
 
 [dependencies]
 docker-embed.workspace = true
-
-[build-dependencies]
-docker-embed.workspace = true

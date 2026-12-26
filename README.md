@@ -9,15 +9,10 @@ runs that build while Rust compiles and bakes the output into your
 binary as static data. At runtime your program needs no Docker, no
 Node, and no files from disk: the bytes are inside the executable.
 
-Add the crate to your `Cargo.toml` in both sections (the macro is
-used from your code, and `watch` below is called from your build
-script):
+Add the crate to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-docker-embed = "0.1.0-alpha"
-
-[build-dependencies]
 docker-embed = "0.1.0-alpha"
 ```
 
@@ -39,31 +34,22 @@ docker_embed! {
 let index = SiteAssets::get("dist/index.html").unwrap();
 ```
 
-Cargo only rebuilds Rust code when Rust inputs change, and your
-Docker context is not a Rust input, so without help Cargo would keep
-using the stale embedded files after you edit frontend sources. Put
-a `build.rs` file in your crate root (the directory containing
-`Cargo.toml`, next to `src/`) with this one line:
-
-```rust
-fn main() {
-    docker_embed::watch("container");
-}
-```
-
-`watch` emits a `cargo:rerun-if-changed` directive for the context
-directory, which is why `docker-embed` must also be a
-build-dependency above. If your crate already has a `build.rs`, add
-the `watch` call inside its `main` instead of creating a new file.
-Editing anything under `container/` then re-runs your build script
-and the macro expansion, which checks the stored fingerprint and
-skips Docker itself if nothing relevant changed. This file is
-needed only because the context lives outside your Rust sources: a
-proc macro cannot emit `rerun-if-changed` directives itself (Cargo
-honours those only from build scripts), and when a whole OxDock
-script is inline in a `.rs` file, as in OxDock's own inline
-examples, no build script is needed because editing the script
-already recompiles the crate.
+Changing a file in the Docker context rebuilds automatically, with
+no `build.rs`: the macro emits a dependency reference to the
+context files (the same dep-info mechanism `include_bytes!` uses),
+so Cargo treats them like Rust inputs. Edit an existing file under
+`container/` and the crate recompiles, the stored fingerprint
+mismatches, Docker re-runs, and the new output is embedded. Known
+limitation: a brand-new file added to the context on its own
+(nothing else changed) is missed until the next recompile for
+another reason (editing a tracked file or any Rust source, for
+example), because Cargo only watches the files listed when the
+macro last ran and the fingerprint is only computed inside a
+compilation; files
+over 32 MiB are not tracked (the dummy reference reads each file at
+compile time); and `node_modules/`, `target/`, `.git/`, and staging
+directories are never tracked, though they are still fingerprinted
+whenever the expansion runs.
 
 ## What is OxDock?
 
@@ -164,9 +150,10 @@ Consequences worth knowing:
   or `target/` directory inside `context` changes the fingerprint
   whenever it changes. Note that `.dockerignore` only trims what is
   sent to Docker; it does not exclude paths from the fingerprint.
-- **The `build.rs` watch matters.** Without `docker_embed::watch(...)`,
-  Cargo considers the crate unchanged after frontend-only edits and
-  never re-runs the macro.
+- **Context files are tracked without a `build.rs`.** The macro
+  emits a dependency reference to each tracked context file, so
+  editing one re-runs the expansion. (Size cap and exclusions as
+  noted above.)
 - **Publishing.** People building your crate from the registry may
   have no Docker daemon, and their source tree may be read-only, so
   a published crate must ship the staged `prebuilt/` tree (with its
