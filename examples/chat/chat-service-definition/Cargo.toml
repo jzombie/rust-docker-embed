@@ -5,5 +5,4 @@ edition = "2024"
 description = "Shared Muxio RPC contract between the Rust binary (server) and the WASM frontend client"
 
 [dependencies]
-bitcode = "0.6.9"
-muxio-rpc-service = { version = "=0.18.0-alpha" }
+docker-embed-extras = { workspace = true, features = ["muxio-rpc-service"] }

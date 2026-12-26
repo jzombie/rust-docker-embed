@@ -30,12 +30,13 @@
 //! pick; the framed transport (stream IDs, chunking, correlation)
 //! is Muxio's job.
 
-use bitcode::{Decode, Encode};
-use muxio_rpc_service::rpc_method_id;
+use docker_embed_extras::bitcode;
+use docker_embed_extras::bitcode::{Decode, Encode};
+use docker_embed_extras::muxio_rpc_service::rpc_method_id;
 use std::io;
 
 // Re-exported for convenience, mirroring the upstream examples.
-pub use muxio_rpc_service::prebuffered::RpcMethodPrebuffered;
+pub use docker_embed_extras::muxio_rpc_service::prebuffered::RpcMethodPrebuffered;
 
 /// One chat message, as stored by the server and pushed to clients.
 /// `sent_at_ms` is stamped by the server (Unix epoch milliseconds)

@@ -224,13 +224,18 @@ Consequences worth knowing:
   debug. The service crates' third-party dependencies all derive
   from the `docker-embed-extras` crate (`extras/`), a base crate
   that re-exports them behind opt-in features (`tiny-http`,
-  `proxy`, `vite-dev`, `muxio-ws`, `cli`, `chrono`, `open`):
-  `::axum`, `::tokio`, `::mime_guess`, and `::percent_encoding`
-  with tiny-http; `::reqwest`, `::tokio_tungstenite`, and
-  `::futures_util` with proxy; `::futures_executor`,
-  `::futures_util`, and the three Muxio crates with muxio-ws;
-  `::oxdock` with vite-dev; and `::clap`, `::chrono`, `::open`
-  under their own features. The services depend on extras for
+  `proxy`, `vite-dev`, `muxio-ws`, `muxio-rpc-service`,
+  `muxio-wasm`, `cli`, `chrono`, `open`): `::axum`, `::tokio`,
+  `::mime_guess`, and `::percent_encoding` with tiny-http;
+  `::reqwest`, `::tokio_tungstenite`, and `::futures_util` with
+  proxy; `::futures_executor`, `::futures_util`, and the Muxio
+  crates with muxio-ws; `::oxdock` with vite-dev;
+  `::muxio_rpc_service` and `::bitcode` with muxio-rpc-service
+  and `::muxio_wasm_rpc_client`, `::js_sys`, `::wasm_bindgen`, and
+  `::wasm_bindgen_futures` with muxio-wasm (the crates a shared
+  contract and WASM client use, so a Muxio bump edits only
+  `extras/Cargo.toml`); and `::clap`, `::chrono`, `::open` under
+  their own features. The services depend on extras for
   those crates (so tiny-http-service's `proxy` feature is just
   `docker-embed-extras/proxy`), and consuming binaries take their
   axum/tokio/clap/etc. types from extras the same way, so no

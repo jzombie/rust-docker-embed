@@ -24,13 +24,14 @@ use docker_embed_chat_example_service_definition::{
     ChatMessageNotification, GenerateUsername, GetRecentMessages, RpcMethodPrebuffered,
     SendChatMessage, SetTyping, TypingChanged, TypingNotice,
 };
-use js_sys::Promise;
-use muxio_rpc_service_endpoint::RpcServiceEndpointInterface;
-use muxio_wasm_rpc_client::{
+use docker_embed_extras::js_sys::Promise;
+use docker_embed_extras::muxio_rpc_service_endpoint::RpcServiceEndpointInterface;
+use docker_embed_extras::muxio_wasm_rpc_client::{
     RpcCallPrebuffered,
     static_lib::{init_static_client, with_static_client_async},
 };
-use wasm_bindgen::prelude::*;
+use docker_embed_extras::wasm_bindgen;
+use docker_embed_extras::wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
 extern "C" {

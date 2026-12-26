@@ -10,8 +10,4 @@ crate-type = ["cdylib"]
 
 [dependencies]
 docker-embed-chat-example-service-definition = { path = "../../chat-service-definition" }
-js-sys = "0.3"
-muxio-rpc-service-endpoint = { version = "=0.18.0-alpha" }
-muxio-wasm-rpc-client = { version = "=0.18.0-alpha" }
-wasm-bindgen = "=0.2.114"
-wasm-bindgen-futures = "0.4"
+docker-embed-extras = { workspace = true, features = ["muxio-wasm"] }

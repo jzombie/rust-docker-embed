@@ -1,3 +1,10 @@
 [workspace]
-members = ["chat-service-definition", "container/wasm-client"]
+members = ["chat-service-definition", "container/wasm-client", "extras"]
 resolver = "2"
+
+[workspace.package]
+version = "0.1.0-alpha"
+edition = "2024"
+
+[workspace.dependencies]
+docker-embed-extras = { path = "extras", version = "0.1.0-alpha" }

@@ -13,20 +13,20 @@
 # directory on the host, keyed `dist/...` in the binary. No
 # `docker run`, no `docker cp`, no container left behind. The build
 # context is this `container/` directory (frontend, the WASM
-# client crate, + this file). The contract crate is a sibling
-# package outside it (`../chat-service-definition`) and reaches
-# the WASM stage as the additional build context `rust`
-# (`COPY --from=rust` below), supplied by `docker_embed!` via
-# `docker_args` (release) and by the debug-mode `docker build` in
-# src/dev.rs; the WASM is compiled here, inside this
-# stage, from those local sources. The workspace root manifest
-# is `workspace.toml`, copied into place below.
+# client crate, + this file). The contract crate and the extras
+# crate sit outside it and reach the WASM stage as the additional
+# build context `rust` (the workspace root, `COPY --from=rust`
+# below), supplied by `docker_embed!` via `docker_args`
+# (release) and by the debug-mode `docker build` in src/dev.rs;
+# the WASM is compiled here, inside this stage, from those local
+# sources. The workspace root manifest is `workspace.toml`,
+# copied into place below.
 
 # --- Stage 1: build the Muxio WASM client with wasm-bindgen ----------
 FROM rust:1-slim-bookworm AS wasm-build
 
 # Must match the exact wasm-bindgen crate version pinned in
-# wasm-client/Cargo.toml (the CLI refuses mismatched ABIs).
+# extras/Cargo.toml (the CLI refuses mismatched ABIs).
 ARG WASM_BINDGEN_VERSION=0.2.114
 
 RUN apt-get update \
@@ -37,7 +37,8 @@ RUN apt-get update \
       | tar -xz -C /usr/local/bin --strip-components=1 --wildcards '*/wasm-bindgen'
 
 WORKDIR /src
-COPY --from=rust chat-service-definition ./chat-service-definition
+COPY --from=rust examples/chat/chat-service-definition ./chat-service-definition
+COPY --from=rust extras ./extras
 COPY wasm-client ./container/wasm-client
 COPY workspace.toml ./Cargo.toml
 

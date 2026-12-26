@@ -9,10 +9,10 @@ docker_embed::docker_embed! {
     context: "container",
     out_dir: "prebuilt",
     // The sibling contract crate (./chat-service-definition)
-    // sits outside the context; supply this package's directory
-    // as the additional build context the WASM stage's
-    // `COPY --from=rust` reads.
-    docker_args: ["--build-context", "rust=."],
+    // and the extras crate sit outside the context; supply the
+    // workspace root as the additional build context the WASM
+    // stage's `COPY --from=rust` reads.
+    docker_args: ["--build-context", "rust=../.."],
     assert_contains: ("index.html", "<div id=\"root\">"),
 }
 

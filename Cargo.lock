@@ -498,8 +498,7 @@ dependencies = [
 name = "docker-embed-chat-example-service-definition"
 version = "0.1.0"
 dependencies = [
- "bitcode",
- "muxio-rpc-service",
+ "docker-embed-extras",
 ]
 
 [[package]]
@@ -507,11 +506,7 @@ name = "docker-embed-chat-wasm-client"
 version = "0.1.0"
 dependencies = [
  "docker-embed-chat-example-service-definition",
- "js-sys",
- "muxio-rpc-service-endpoint",
- "muxio-wasm-rpc-client",
- "wasm-bindgen",
- "wasm-bindgen-futures",
+ "docker-embed-extras",
 ]
 
 [[package]]
@@ -519,20 +514,26 @@ name = "docker-embed-extras"
 version = "0.1.0-alpha"
 dependencies = [
  "axum",
+ "bitcode",
  "chrono",
  "clap",
  "futures-executor",
  "futures-util",
+ "js-sys",
  "mime_guess",
+ "muxio-rpc-service",
  "muxio-rpc-service-caller",
  "muxio-rpc-service-endpoint",
  "muxio-sync-rpc-server",
+ "muxio-wasm-rpc-client",
  "open",
  "oxdock",
  "percent-encoding",
  "reqwest",
  "tokio",
  "tokio-tungstenite 0.26.2",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
 ]
 
 [[package]]

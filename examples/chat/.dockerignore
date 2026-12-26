@@ -1,7 +1,0 @@
-target
-prebuilt
-.docker-embed
-container/frontend/node_modules
-container/frontend/dist
-container/wasm-client/target
-.git
