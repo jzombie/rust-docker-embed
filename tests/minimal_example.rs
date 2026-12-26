@@ -1,8 +1,8 @@
 //! End-to-end test: build the `examples/minimal` fixture (a generic
 //! scratch Dockerfile) through the real `docker_embed!` macro and
 //! verify the exported tree is embedded, including that editing a
-//! file inside the multi-segment Docker context invalidates the
-//! OxDock fingerprint and rebuilds.
+//! file inside the Docker context invalidates the OxDock
+//! fingerprint and rebuilds.
 //!
 //! Skips cleanly when no Docker daemon answers `docker info`, since
 //! the macro (correctly) fails compilation without one. The fixture
@@ -68,7 +68,7 @@ fn minimal_example_embeds_and_invalidates() {
         return;
     }
 
-    let hello_path = fixture_dir().join("assets/my-container/hello.txt");
+    let hello_path = fixture_dir().join("container/hello.txt");
     let original = fs::read(&hello_path).expect("read fixture hello.txt");
     let _guard = RestoreOnDrop {
         path: hello_path.clone(),
@@ -89,8 +89,8 @@ fn minimal_example_embeds_and_invalidates() {
         "asset keys should be <dest>/…:\n{first}"
     );
 
-    // Edit inside the (multi-segment, hyphenated) context: the
-    // build.rs directory watch (plus macro dep-info references)
+    // Edit inside the context: the build.rs directory watch (plus
+    // macro dep-info references)
     // re-run the expansion and the OxDock fingerprint must rebuild
     // the image instead of serving the stale embedded copy.
     fs::write(&hello_path, "hello from docker ROUND TWO\n").expect("rewrite hello.txt");

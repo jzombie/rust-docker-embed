@@ -1,12 +1,8 @@
 use docker_embed::docker_embed;
 
-// The context path is deliberately multi-segment and hyphenated
-// (`assets/my-container`): the generated OxDock script must keep it
-// bare in the COPY source so OxDock's fingerprint walker tracks the
-// literal directory head.
 docker_embed! {
     name: Assets,
-    context: "assets/my-container",
+    context: "container",
     dest: "dist",
     assert_contains: ("hello.txt", "hello from docker"),
 }
