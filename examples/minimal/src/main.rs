@@ -7,6 +7,7 @@ use docker_embed::docker_embed;
 docker_embed! {
     name: Assets,
     context: "assets/my-container",
+    dest: "dist",
     assert_contains: ("hello.txt", "hello from docker"),
 }
 
