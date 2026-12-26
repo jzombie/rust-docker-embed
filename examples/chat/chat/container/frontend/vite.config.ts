@@ -1,7 +1,7 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
-// Set by the Rust binary's dev (debug-build) mode (see src/main.rs): the browser must
+// Set by the Rust binary's dev (debug-build) mode (see src/dev.rs): the browser must
 // connect its HMR WebSocket back to the public Rust port, which proxies
 // the upgrade through to this dev server.
 const hmrClientPort = Number(process.env.VITE_HMR_CLIENT_PORT)

@@ -12,7 +12,7 @@
 //
 // The socket connects same-origin to /rpc: in production the Rust
 // binary serves it; in dev (debug-build) mode the binary intercepts /rpc
-// locally instead of proxying it to Vite (see src/main.rs).
+// locally instead of proxying it to Vite (see src/app.rs).
 //
 // Chat events are server-to-client RPC calls: the WASM client
 // registers a handler for ChatMessageNotification at init and
