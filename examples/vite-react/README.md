@@ -1,7 +1,12 @@
 # vite-react example
 
-A barebones Vite + React app (plain JavaScript, no TypeScript) built
-inside Docker at `cargo build` time, embedded into a Rust binary by
+<p align="center">
+  <img src="assets/react-logo.svg" width="120" height="120" alt="Animated React logo" />
+</p>
+
+A barebones Create React App-style React app (plain JavaScript, no
+TypeScript) built with Vite inside Docker at `cargo build` time,
+embedded into a Rust binary by
 `docker-embed`, and served in that same binary by the
 `docker-embed-tiny-http-service` crate (axum underneath).
 
@@ -20,10 +25,17 @@ Layout:
 ```
 container/            everything container-related
 ├── Dockerfile        node build stage + scratch export stage
-├── package.json      react + vite (plugin-react)
+├── package.json      react + vite (plugin-react) + web-vitals
 ├── vite.config.js
-├── index.html
-└── src/main.jsx      the whole app: a counter button
+├── index.html        Vite entry page (CRA-style <head>)
+├── public/           favicon, logos, manifest.json, robots.txt
+└── src/
+    ├── App.jsx       the CRA default page ("Learn React")
+    ├── App.css       spinning-logo / dark-header styles
+    ├── index.jsx     ReactDOM.createRoot entry point
+    ├── index.css     base body styles
+    ├── logo.svg      React logo
+    └── reportWebVitals.js
 src/main.rs           docker_embed! invocation + clap CLI + serve() call
 ../../services/tiny-http-service  the HTTP service crate (`docker-embed-tiny-http-service`, axum underneath)
 build.rs              docker_embed::watch("container")

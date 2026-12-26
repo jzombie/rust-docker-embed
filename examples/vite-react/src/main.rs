@@ -1,7 +1,7 @@
-//! Barebones `docker-embed` showcase: a default Vite + React app
-//! built inside Docker at `cargo build` time, embedded into this
-//! binary, and served by the `docker-embed-tiny-http-service`
-//! crate (axum underneath).
+//! Barebones `docker-embed` showcase: a Create React App-style
+//! default React app (built with Vite) built inside Docker at
+//! `cargo build` time and embedded into this binary, served by the
+//! `docker-embed-tiny-http-service` crate (axum underneath).
 //!
 //! Run it with `cargo run -p docker-embed-vite-react-example`, then
 //! open the printed URL. The binary needs neither Docker nor Node.js
