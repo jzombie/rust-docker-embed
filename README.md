@@ -185,8 +185,21 @@ Consequences worth knowing:
   `.oxdock_hash`) in its package. Downstream builds then validate
   the fingerprint and embed the staged files without running Docker.
   To ship it, build your crate first so `container-artifacts/` exists on disk,
-  then commit `container-artifacts/` to version control (the examples here
-  do, and force-include it via `include` patterns as well).
+  and force-include it via `include` patterns (the examples here do).
+  Publishing
+  itself never needs to build the container source: with the tree
+  committed and its fingerprint current, the expansion validates the
+  hash and embeds the staged files directly, and
+  `cargo publish --no-verify` skips even the verification compile of
+  the packaged crate, uploading the committed tree as-is. If instead
+  you already have the built tree from elsewhere (say a prebuilt
+  interpreter you do not want in version control), gitignore
+  `container-artifacts/`, keep the `include` patterns, generate the
+  tree locally once, and publish with
+  `cargo publish --allow-dirty --no-verify`: the tree uploads
+  uncommitted and nothing builds at publish time. The tradeoff is
+  that the published version then exists only on the registry; a
+  fresh clone regenerates the tree with Docker on first build.
   Committing is required for a plain `cargo publish` with default
   settings: Cargo refuses to package shipped files that are not
   committed (unless `--allow-dirty` is passed), and a fresh clone
