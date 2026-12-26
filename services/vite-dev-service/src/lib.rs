@@ -301,3 +301,41 @@ fn guarded_root(manifest_dir: &Path) -> Result<GuardedPath, String> {
 pub fn router(dev_port: u16) -> Router {
     docker_embed_tiny_http_service::proxy_router("127.0.0.1", dev_port)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config(public_port: u16, dev_port: u16) -> ViteDevConfig<'static> {
+        // A manifest directory that does not exist: validation tests
+        // must fail (or succeed in colliding) before any Docker use.
+        ViteDevConfig {
+            name: "test-app",
+            manifest_dir: Path::new("/nonexistent/docker-embed-vite-dev-service-test"),
+            frontend_dir: Path::new("container"),
+            public_port,
+            dev_port,
+            build_context: None,
+            tmpfs: &[],
+            prepare: None,
+        }
+    }
+
+    #[test]
+    fn colliding_ports_are_rejected() {
+        let config = config(3000, 3000);
+        assert!(
+            matches!(start(&config), Err(message) if message.contains("collides")),
+            "expected a port-collision error"
+        );
+    }
+
+    #[test]
+    fn missing_frontend_is_rejected() {
+        let config = config(3000, DEFAULT_DEV_PORT);
+        assert!(
+            matches!(start(&config), Err(message) if message.contains("not found")),
+            "expected a missing-frontend error"
+        );
+    }
+}
