@@ -212,10 +212,11 @@ Consequences worth knowing:
   is the surface `docker_embed!`-generated accessor types
   register against, via `register_assets!`). For debug
   builds of Vite apps, `docker-embed-vite-dev-service`
-  (`services/vite-dev-service/`, built on tiny-http-service's proxy)
-  builds and runs the Vite dev server in Docker directly and
-  proxies to it with HMR, so the same binary serves embedded
-  assets in release and live sources in debug.
+  (`services/vite-dev-service/`) builds and runs the Vite dev
+  server in Docker directly; callers proxy to it with
+  tiny-http-service's proxy fallback (HMR included), so the same
+  binary serves embedded assets in release and live sources in
+  debug.
 
 ## Examples in this repo
 

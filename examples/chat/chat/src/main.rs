@@ -40,9 +40,9 @@
 //! thing). The `/rpc` handler delegates the WebSocket-to-sync-server
 //! bridge, per-connection registration, and notifications to
 //! `docker-embed-muxio-ws-service`; this binary keeps only the chat
-//! state and handlers. In debug builds the
-//! `docker-embed-vite-dev-service` proxy fallback forwards
-//! everything except `/rpc` to the Vite dev server instead of
+//! state and handlers. In debug builds tiny-http-service's proxy
+//! fallback forwards everything except `/rpc` to the Vite dev
+//! server (managed by `docker-embed-vite-dev-service`) instead of
 //! serving embedded assets.
 
 use std::collections::VecDeque;
@@ -186,7 +186,10 @@ fn app_router(opts: &Opts) -> Router {
     }
     #[cfg(debug_assertions)]
     {
-        app.merge(docker_embed_vite_dev_service::router(opts.dev_port))
+        app.merge(docker_embed_tiny_http_service::proxy_router(
+            "127.0.0.1",
+            opts.dev_port,
+        ))
     }
 }
 

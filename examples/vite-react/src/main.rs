@@ -105,6 +105,6 @@ fn run(args: &Args) -> std::io::Result<()> {
     serve_router(
         &args.host,
         args.port,
-        docker_embed_vite_dev_service::router(args.dev_port),
+        docker_embed_tiny_http_service::proxy_router("127.0.0.1", args.dev_port),
     )
 }

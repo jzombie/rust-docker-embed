@@ -3,13 +3,13 @@
 //! The caller owns the mode choice (typically `cfg!(debug_assertions)`):
 //! release builds serve embedded assets, debug builds call [`start`] to
 //! build and run the app's Dockerfile `build` stage directly with Docker,
-//! then serve [`router`] as the fallback so HTTP and HMR WebSocket traffic
-//! proxy to Vite while the caller's own routes (for example `/rpc`) stay
-//! local. No Compose file and no separately started Vite process: the
-//! binary manages the container for exactly as long as it runs. HTTP
-//! serving itself stays with `docker-embed-tiny-http-service`: [`router`]
-//! delegates to its generic proxy, and callers serve it with its
-//! `serve_router` exactly like the embedded-assets router.
+//! then serve `docker-embed-tiny-http-service`'s proxy fallback
+//! (`proxy_router("127.0.0.1", dev_port)`, feature `proxy`) merged under
+//! their own routes so HTTP and HMR WebSocket traffic proxy to Vite
+//! while explicit routes (for example `/rpc`) stay local. No Compose
+//! file and no separately started Vite process: the binary manages the
+//! container for exactly as long as it runs. This crate owns only the
+//! container lifecycle; all HTTP serving stays with tiny-http-service.
 //!
 //! The convention is deliberately small: the Dockerfile is
 //! `<manifest_dir>/container/Dockerfile`, its `build` stage has the app in
@@ -32,7 +32,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-use axum::Router;
 use oxdock::{ExecIo, GuardedPath, oxdock, oxdock_parser, run_steps_with_lazy_snapshot};
 
 /// Default dev port: Vite listens on this inside the container, and
@@ -56,7 +55,7 @@ pub struct ViteDevConfig<'a> {
     /// `/app` (for example `container` or `container/frontend`).
     pub frontend_dir: &'a Path,
     /// Public port the caller serves on; Vite's HMR client is pointed back
-    /// here so upgrades arrive through [`router`].
+    /// here so upgrades arrive through the caller's proxy.
     pub public_port: u16,
     /// Host port published for the Vite container.
     pub dev_port: u16,
@@ -311,18 +310,6 @@ fn guarded_root(manifest_dir: &Path) -> Result<GuardedPath, String> {
     })?;
     GuardedPath::new_root_from_str(text)
         .map_err(|err| format!("invalid manifest directory {}: {err}", manifest_dir.display()))
-}
-
-/// Router that proxies every request to the Vite dev server.
-///
-/// This is tiny-http-service's generic [`proxy_router`] bound to the
-/// local Vite port; merge it under the caller's explicit routes (or
-/// use it as the whole app) so HTTP and its HMR WebSocket arrive
-/// through the caller's public port.
-///
-/// [`proxy_router`]: docker_embed_tiny_http_service::proxy_router
-pub fn router(dev_port: u16) -> Router {
-    docker_embed_tiny_http_service::proxy_router("127.0.0.1", dev_port)
 }
 
 #[cfg(test)]

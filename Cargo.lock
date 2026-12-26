@@ -566,8 +566,6 @@ dependencies = [
 name = "docker-embed-vite-dev-service"
 version = "0.1.0-alpha"
 dependencies = [
- "axum",
- "docker-embed-tiny-http-service",
  "oxdock",
 ]
 

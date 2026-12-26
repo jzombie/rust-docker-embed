@@ -10,7 +10,7 @@ axum = { version = "0.8", features = ["ws"] }
 chrono = "0.4"
 clap = { version = "4", features = ["derive"] }
 docker-embed.workspace = true
-docker-embed-tiny-http-service.workspace = true
+docker-embed-tiny-http-service = { workspace = true, features = ["proxy"] }
 docker-embed-vite-dev-service.workspace = true
 docker-embed-muxio-ws-service.workspace = true
 docker-embed-chat-example-service-definition = { path = "../chat-service-definition", version = "0.1.0" }

@@ -41,7 +41,7 @@ container/            everything container-related
     ├── logo.svg      React logo
     ├── reportWebVitals.ts
     └── vite-env.d.ts
-src/main.rs           docker_embed! (release) + clap CLI + serve(); debug builds use the vite-dev-service proxy instead
+src/main.rs           docker_embed! (release) + clap CLI + serve(); debug builds use tiny-http-service's proxy fallback instead
 ../../services/tiny-http-service  the HTTP service crate (`docker-embed-tiny-http-service`, axum underneath)
 ../../services/vite-dev-service   the debug-build Vite dev server service (`docker-embed-vite-dev-service`)
 build.rs              docker_embed::watch("container")

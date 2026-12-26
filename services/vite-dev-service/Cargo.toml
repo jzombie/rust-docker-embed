@@ -2,9 +2,7 @@
 name = "docker-embed-vite-dev-service"
 version.workspace = true
 edition.workspace = true
-description = "Debug-build Vite dev server support for docker-embed apps: build and run the dev server in Docker directly, and proxy HTTP/HMR traffic to it via docker-embed-tiny-http-service"
+description = "Debug-build Vite dev server support for docker-embed apps: build and run the dev server in Docker directly (callers proxy to it via docker-embed-tiny-http-service)"
 
 [dependencies]
-axum = "0.8"
-docker-embed-tiny-http-service = { workspace = true, features = ["proxy"] }
 oxdock.workspace = true

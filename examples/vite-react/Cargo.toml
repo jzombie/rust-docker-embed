@@ -8,7 +8,7 @@ include = ["src/**/*", "build.rs", "README.md", "assets/**/*", "container/*", "c
 [dependencies]
 clap = { version = "4", features = ["derive"] }
 docker-embed.workspace = true
-docker-embed-tiny-http-service.workspace = true
+docker-embed-tiny-http-service = { workspace = true, features = ["proxy"] }
 docker-embed-vite-dev-service.workspace = true
 
 [build-dependencies]
