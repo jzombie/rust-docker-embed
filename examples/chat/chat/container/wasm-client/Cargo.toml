@@ -9,7 +9,7 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-docker-embed-chat-service-definition = { path = "../../../chat-service-definition" }
+docker-embed-chat-example-service-definition = { path = "../../../chat-service-definition" }
 js-sys = "0.3"
 muxio-rpc-service-endpoint = { version = "=0.17.5-alpha" }
 muxio-wasm-rpc-client = { version = "=0.17.5-alpha" }

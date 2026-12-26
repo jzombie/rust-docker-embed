@@ -62,7 +62,7 @@ use clap::Parser;
 use futures_executor::block_on as futures_block_on;
 use futures_util::{SinkExt, StreamExt};
 
-use docker_embed_chat_service_definition::{
+use docker_embed_chat_example_service_definition::{
     ChatMessage, ChatMessageNotification, GenerateUsername, GetRecentMessages,
     RpcMethodPrebuffered, SendChatMessage, SetTyping, TypingChanged,
 };

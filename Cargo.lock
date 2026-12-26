@@ -490,7 +490,7 @@ dependencies = [
  "chrono",
  "clap",
  "docker-embed",
- "docker-embed-chat-service-definition",
+ "docker-embed-chat-example-service-definition",
  "docker-embed-tiny-http-service",
  "futures-executor",
  "futures-util",
@@ -504,7 +504,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "docker-embed-chat-service-definition"
+name = "docker-embed-chat-example-service-definition"
 version = "0.1.0"
 dependencies = [
  "bitcode",
@@ -515,7 +515,7 @@ dependencies = [
 name = "docker-embed-chat-wasm-client"
 version = "0.1.0"
 dependencies = [
- "docker-embed-chat-service-definition",
+ "docker-embed-chat-example-service-definition",
  "js-sys",
  "muxio-rpc-service-endpoint",
  "muxio-wasm-rpc-client",

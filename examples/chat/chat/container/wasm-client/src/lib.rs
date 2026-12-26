@@ -20,7 +20,7 @@
 //!   client's endpoint, and forwards each one to the JS global
 //!   `on_chat_message(seq, author, text)` provided by the glue.
 
-use docker_embed_chat_service_definition::{
+use docker_embed_chat_example_service_definition::{
     ChatMessageNotification, GenerateUsername, GetRecentMessages, RpcMethodPrebuffered,
     SendChatMessage, SetTyping, TypingChanged, TypingNotice,
 };

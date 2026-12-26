@@ -123,7 +123,7 @@ No host Node.js is needed in either mode.
 ```sh
 cargo test -p docker-embed-chat-example            # dev-mode unit tests
 cargo test -p docker-embed-chat-example --release  # + embedded-asset tests
-cargo test -p docker-embed-chat-service-definition             # contract round-trips
+cargo test -p docker-embed-chat-example-service-definition     # contract round-trips
 ```
 
 Embedded-asset tests are compiled only in release builds, because
@@ -133,7 +133,7 @@ debug builds embed nothing by design.
 
 This crate is publishable together with the workspace: one
 workspace publish (in dependency order) ships `docker-embed`,
-`docker-embed-tiny-http-service`, `docker-embed-chat-service-definition`
+`docker-embed-tiny-http-service`, `docker-embed-chat-example-service-definition`
 (the sibling contract crate, which this crate depends on by
 path+version), and this crate. `docker-embed-chat-wasm-client` is
 Docker-only (`publish = false`); the WASM is compiled inside the
