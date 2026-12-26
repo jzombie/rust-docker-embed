@@ -1,6 +1,6 @@
 [workspace]
-members = [".", "macros", "services/tiny-http-service", "services/service-traits", "services/vite-dev-service", "examples/minimal", "examples/vite-react", "examples/chat/chat", "examples/chat/chat-service-definition", "examples/chat/chat/container/wasm-client"]
-default-members = [".", "macros", "services/tiny-http-service", "services/service-traits", "services/vite-dev-service"]
+members = [".", "macros", "services/tiny-http-service", "services/vite-dev-service", "services/muxio-ws-service", "examples/minimal", "examples/vite-react", "examples/chat/chat", "examples/chat/chat-service-definition", "examples/chat/chat/container/wasm-client"]
+default-members = [".", "macros", "services/tiny-http-service", "services/vite-dev-service", "services/muxio-ws-service"]
 resolver = "2"
 
 [workspace.package]
@@ -10,9 +10,9 @@ edition = "2024"
 [workspace.dependencies]
 docker-embed = { path = ".", version = "0.1.0-alpha" }
 docker-embed-macros = { path = "macros", version = "0.1.0-alpha" }
-docker-embed-service-traits = { path = "services/service-traits", version = "0.1.0-alpha" }
 docker-embed-tiny-http-service = { path = "services/tiny-http-service", version = "0.1.0-alpha" }
 docker-embed-vite-dev-service = { path = "services/vite-dev-service", version = "0.1.0-alpha" }
+docker-embed-muxio-ws-service = { path = "services/muxio-ws-service", version = "0.1.0-alpha" }
 oxdock = { version = "0.58.0-alpha", default-features = false }
 proc-macro2 = "1"
 quote = "1"

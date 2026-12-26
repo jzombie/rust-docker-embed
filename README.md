@@ -208,10 +208,9 @@ Consequences worth knowing:
   a small HTTP server crate (built on axum) that serves an embedded
   tree behind a synchronous `serve(host, port, prefix)` call, with
   content types, ETag revalidation, immutable caching for hashed
-  asset files, and SPA fallback. The lookup trait it needs
-  (`EmbeddedAssets`) lives in the shared
-  `docker-embed-service-traits` crate (`services/service-traits/`)
-  so other servers can reuse the same accessor types. For debug
+  asset files, and SPA fallback (its `EmbeddedAssets` lookup trait
+  is the surface `docker_embed!`-generated accessor types
+  register against, via `register_assets!`). For debug
   builds of Vite apps, `docker-embed-vite-dev-service`
   (`services/vite-dev-service/`, built on tiny-http-service's proxy)
   builds and runs the Vite dev server in Docker directly and

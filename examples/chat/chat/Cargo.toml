@@ -12,12 +12,9 @@ clap = { version = "4", features = ["derive"] }
 docker-embed.workspace = true
 docker-embed-tiny-http-service.workspace = true
 docker-embed-vite-dev-service.workspace = true
-futures-executor = "0.3"
-futures-util = "0.3"
+docker-embed-muxio-ws-service.workspace = true
 docker-embed-chat-example-service-definition = { path = "../chat-service-definition", version = "0.1.0" }
-muxio-rpc-service-caller = "=0.17.5-alpha"
 muxio-rpc-service-endpoint = "=0.17.5-alpha"
-muxio-sync-rpc-server = "=0.17.5-alpha"
 open = "5"
 tokio = { version = "1", features = ["rt-multi-thread", "sync"] }
 

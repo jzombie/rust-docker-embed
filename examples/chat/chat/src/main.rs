@@ -37,37 +37,30 @@
 //! `docker_embed_tiny_http_service::assets_router` with the `/rpc`
 //! WebSocket route and serve the result via `serve_router` (the
 //! vite-react example is the plain `serve` form of the same
-//! thing). The `/rpc` handler bridges axum's async WebSocket to
-//! the sync Muxio server over channels (see `bridge`); in debug
-//! builds the `docker-embed-vite-dev-service` proxy fallback
-//! forwards everything except `/rpc` to the Vite dev server
-//! instead of serving embedded assets.
+//! thing). The `/rpc` handler delegates the WebSocket-to-sync-server
+//! bridge, per-connection registration, and notifications to
+//! `docker-embed-muxio-ws-service`; this binary keeps only the chat
+//! state and handlers. In debug builds the
+//! `docker-embed-vite-dev-service` proxy fallback forwards
+//! everything except `/rpc` to the Vite dev server instead of
+//! serving embedded assets.
 
 use std::collections::VecDeque;
-use std::io::{self, Read, Write};
 use std::path::Path;
 use std::sync::{
-    Arc, Mutex, Weak,
+    Arc, Mutex,
     atomic::{AtomicU64, Ordering},
 };
 
-use axum::{
-    Router,
-    extract::{WebSocketUpgrade, ws::WebSocket},
-    response::IntoResponse,
-    routing::get,
-};
+use axum::{Router, extract::WebSocketUpgrade, response::IntoResponse, routing::get};
 use clap::Parser;
-use futures_executor::block_on as futures_block_on;
-use futures_util::{SinkExt, StreamExt};
 
 use docker_embed_chat_example_service_definition::{
     ChatMessage, ChatMessageNotification, GenerateUsername, GetRecentMessages,
     RpcMethodPrebuffered, SendChatMessage, SetTyping, TypingChanged,
 };
-use muxio_rpc_service_caller::prebuffered::RpcCallPrebuffered;
-use muxio_rpc_service_endpoint::RpcServiceEndpointInterface;
-use muxio_sync_rpc_server::RpcSyncServer;
+use docker_embed_muxio_ws_service::{MuxioWsService, SelfHandle};
+use muxio_rpc_service_endpoint::RpcServiceEndpoint;
 
 // Release builds embed the frontend: docker_embed! runs Docker at
 // compile time (context "container", default dest "dist") and
@@ -259,126 +252,25 @@ struct Opts {
 }
 
 /// Handle one Muxio RPC connection: upgrade the WebSocket, then
-/// bridge it to a sync Muxio server running on a blocking thread.
+/// bridge it to a sync Muxio server running on a blocking thread
+/// (the bridge, channel adapters, and connection registry live in
+/// `docker-embed-muxio-ws-service`).
 async fn rpc_websocket(ws: WebSocketUpgrade) -> impl IntoResponse {
     ws.on_upgrade(|socket| async move {
-        bridge(socket).await;
+        muxio_service()
+            .handle_socket(socket, register_chat_handlers)
+            .await;
     })
 }
 
-/// Pump binary WebSocket messages into the sync server's reader
-/// half and its writer half's chunks back out as binary messages.
-/// Dropping either direction's sender ends that half (EOF for the
-/// reader), which is how a socket close terminates the sync
-/// server.
-async fn bridge(socket: WebSocket) {
-    use tokio::sync::mpsc::unbounded_channel;
-
-    let (to_sync_tx, to_sync_rx) = unbounded_channel::<Vec<u8>>();
-    let (to_ws_tx, to_ws_rx) = unbounded_channel::<Vec<u8>>();
-
-    let (mut ws_tx, mut ws_rx) = socket.split();
-    let pump_in = tokio::spawn(async move {
-        while let Some(Ok(message)) = ws_rx.next().await {
-            match message {
-                axum::extract::ws::Message::Binary(bytes) => {
-                    if to_sync_tx.send(bytes.to_vec()).is_err() {
-                        break;
-                    }
-                }
-                axum::extract::ws::Message::Text(text) => {
-                    if to_sync_tx.send(text.as_bytes().to_vec()).is_err() {
-                        break;
-                    }
-                }
-                axum::extract::ws::Message::Close(_) => break,
-                // Pings are answered by axum's WebSocket; nothing to relay.
-                axum::extract::ws::Message::Ping(_) | axum::extract::ws::Message::Pong(_) => {}
-            }
-        }
-        // Dropping to_sync_tx signals EOF to the sync reader.
-    });
-    let pump_out = tokio::spawn(async move {
-        let mut to_ws_rx = to_ws_rx;
-        while let Some(chunk) = to_ws_rx.recv().await {
-            if ws_tx
-                .send(axum::extract::ws::Message::Binary(chunk.into()))
-                .await
-                .is_err()
-            {
-                break;
-            }
-        }
-    });
-
-    // The sync server blocks on reads/writes, so it runs on a
-    // blocking thread where the channel ends use their blocking
-    // operations.
-    let _ = tokio::task::spawn_blocking(move || {
-        run_sync_server(
-            Box::new(ChannelReader::new(to_sync_rx)),
-            Box::new(ChannelWriter(to_ws_tx)),
-        );
-    })
-    .await;
-
-    let _ = pump_in.await;
-    let _ = pump_out.await;
-}
-
-/// Read half for the sync Muxio server: each channel item is one
-/// WebSocket binary message; an empty channel is EOF.
-struct ChannelReader {
-    rx: tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>,
-    pending: Vec<u8>,
-    pos: usize,
-}
-
-impl ChannelReader {
-    fn new(rx: tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>) -> Self {
-        ChannelReader {
-            rx,
-            pending: Vec::new(),
-            pos: 0,
-        }
-    }
-}
-
-impl Read for ChannelReader {
-    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
-        if self.pos >= self.pending.len() {
-            match self.rx.blocking_recv() {
-                Some(chunk) => {
-                    self.pending = chunk;
-                    self.pos = 0;
-                }
-                None => return Ok(0),
-            }
-        }
-        let n = (self.pending.len() - self.pos).min(out.len());
-        out[..n].copy_from_slice(&self.pending[self.pos..self.pos + n]);
-        self.pos += n;
-        Ok(n)
-    }
-}
-
-/// Write half for the sync Muxio server: every emit chunk becomes
-/// one channel item, pumped out as one binary WebSocket frame.
-struct ChannelWriter(tokio::sync::mpsc::UnboundedSender<Vec<u8>>);
-
-impl Write for ChannelWriter {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        // Unbounded sends never block, so the sync writer can use
-        // the plain synchronous send from its blocking thread.
-        self.0
-            .send(buf.to_vec())
-            .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "ws pump closed"))?;
-        Ok(buf.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
+/// The process-wide Muxio bridge service: one connection registry
+/// shared by every `/rpc` socket, so handlers can notify all other
+/// connected clients.
+fn muxio_service() -> Arc<MuxioWsService> {
+    static SERVICE: std::sync::OnceLock<Arc<MuxioWsService>> = std::sync::OnceLock::new();
+    SERVICE
+        .get_or_init(|| Arc::new(MuxioWsService::new()))
+        .clone()
 }
 
 const MAX_STORED_MESSAGES: usize = 100;
@@ -439,67 +331,20 @@ static CHAT: Mutex<ChatState> = Mutex::new(ChatState {
     next_seq: 1,
 });
 
-/// Every live connection's server handle, for server-to-client
-/// notification calls. Weak refs: entries die with their
-/// connection and are pruned on the next broadcast/disconnect.
-/// The sync server implements the caller interface, so the
-/// binary can call `ChatMessageNotification` on any of these.
-static CONNECTIONS: Mutex<Vec<Weak<RpcSyncServer>>> = Mutex::new(Vec::new());
-
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poison| poison.into_inner())
 }
 
-/// Push a notification to every connected client except the sender
-/// (identified by its self-slot, filled in after its server
-/// starts). Excluding the sender matters: this runs inside the
-/// sender's request handler, on its reader thread: a
-/// notification call to itself would wait for a response that
-/// only that same thread could read. The sender instead learns
-/// its message from the RPC response (see the WASM client).
-///
-/// Async (awaited from the handler) rather than block_on: the
-/// handler already runs inside the sync server's block_on, and
-/// futures-executor panics on nested block_on. Awaiting here is
-/// safe because each notification's response is driven by that
-/// client's own reader thread, not this one.
-async fn notify_others<M>(
-    label: &str,
-    input: M::Input,
-    exclude: &Mutex<Option<Weak<RpcSyncServer>>>,
-) where
-    M: RpcCallPrebuffered,
-    M::Input: Clone,
-{
-    let own = lock(exclude).clone();
-    let clients: Vec<Arc<RpcSyncServer>> = lock(&CONNECTIONS)
-        .iter()
-        .filter_map(|weak| weak.upgrade())
-        .filter(|client| {
-            !own.as_ref()
-                .is_some_and(|own| own.ptr_eq(&Arc::downgrade(client)))
-        })
-        .collect();
-    eprintln!("muxio: notifying {} client(s) of {label}", clients.len());
-    for client in &clients {
-        if let Err(err) = M::call(&**client, input.clone()).await {
-            eprintln!("warning: {label} notification to a client failed: {err:?}");
-        }
-    }
-}
-
-/// Run one Muxio sync server over the bridged byte halves until
-/// the reader reaches EOF (socket closed). Blocks the calling
-/// (blocking-pool) thread for the life of the connection.
-fn run_sync_server(read: Box<dyn Read + Send>, write: Box<dyn Write + Send>) {
-    let setup = RpcSyncServer::setup(read, write);
-    let endpoint = setup.endpoint();
-    // Filled in with this connection's own server handle once it
-    // starts, so notifications can exclude the sender.
-    let self_handle: Arc<Mutex<Option<Weak<RpcSyncServer>>>> = Arc::new(Mutex::new(None));
-
-    if let Err(err) = futures_block_on(endpoint.register_prebuffered(SendChatMessage::METHOD_ID, {
-        let self_handle = Arc::clone(&self_handle);
+/// Register the chat handlers on one connection's endpoint. The
+/// bridge service calls this before the sync server starts
+/// routing; handlers keep only chat state here and delegate
+/// notifications to the service.
+fn register_chat_handlers(
+    endpoint: &Arc<RpcServiceEndpoint<()>>,
+    self_handle: &SelfHandle,
+) -> Result<(), String> {
+    docker_embed_muxio_ws_service::register(endpoint, SendChatMessage::METHOD_ID, {
+        let self_handle = Arc::clone(self_handle);
         move |request_bytes, _ctx| {
             let self_handle = Arc::clone(&self_handle);
             async move {
@@ -530,22 +375,22 @@ fn run_sync_server(read: Box<dyn Read + Send>, write: Box<dyn Write + Send>) {
                     }
                     message
                 };
-                notify_others::<ChatMessageNotification>(
-                    "chat message",
-                    message.clone(),
-                    &self_handle,
-                )
-                .await;
+                muxio_service()
+                    .notify_others::<ChatMessageNotification>(
+                        "chat message",
+                        message.clone(),
+                        &self_handle,
+                    )
+                    .await;
                 SendChatMessage::encode_response(message)
                     .map_err(|err| -> BoxError { Box::new(err) })
             }
         }
-    })) {
-        eprintln!("warning: could not register Muxio handler: {err}");
-        return;
-    }
+    })
+    .map_err(|err| format!("could not register Muxio handler: {err}"))?;
 
-    if let Err(err) = futures_block_on(endpoint.register_prebuffered(
+    docker_embed_muxio_ws_service::register(
+        endpoint,
         GetRecentMessages::METHOD_ID,
         |request_bytes, _ctx| async move {
             type BoxError = Box<dyn std::error::Error + Send + Sync>;
@@ -558,36 +403,35 @@ fn run_sync_server(read: Box<dyn Read + Send>, write: Box<dyn Write + Send>) {
             };
             GetRecentMessages::encode_response(recent).map_err(|err| -> BoxError { Box::new(err) })
         },
-    )) {
-        eprintln!("warning: could not register Muxio history handler: {err}");
-        return;
-    }
+    )
+    .map_err(|err| format!("could not register Muxio history handler: {err}"))?;
 
     // Typing presence is a stateless relay: forward each notice
     // to everyone else as a TypingChanged call. Receivers expire
     // notices locally (rpc.ts), so no server-side typing state
     // can go stale when a tab closes mid-type.
-    if let Err(err) = futures_block_on(endpoint.register_prebuffered(SetTyping::METHOD_ID, {
-        let self_handle = Arc::clone(&self_handle);
+    docker_embed_muxio_ws_service::register(endpoint, SetTyping::METHOD_ID, {
+        let self_handle = Arc::clone(self_handle);
         move |request_bytes, _ctx| {
             let self_handle = Arc::clone(&self_handle);
             async move {
                 type BoxError = Box<dyn std::error::Error + Send + Sync>;
                 let notice = SetTyping::decode_request(&request_bytes)
                     .map_err(|err| -> BoxError { Box::new(err) })?;
-                notify_others::<TypingChanged>("typing notice", notice, &self_handle).await;
+                muxio_service()
+                    .notify_others::<TypingChanged>("typing notice", notice, &self_handle)
+                    .await;
                 SetTyping::encode_response(true).map_err(|err| -> BoxError { Box::new(err) })
             }
         }
-    })) {
-        eprintln!("warning: could not register Muxio typing handler: {err}");
-        return;
-    }
+    })
+    .map_err(|err| format!("could not register Muxio typing handler: {err}"))?;
 
     // Username generation service: a tab with no saved author
     // name asks for one; the per-process counter in
     // generate_username() keeps names unique while we run.
-    if let Err(err) = futures_block_on(endpoint.register_prebuffered(
+    docker_embed_muxio_ws_service::register(
+        endpoint,
         GenerateUsername::METHOD_ID,
         |request_bytes, _ctx| async move {
             type BoxError = Box<dyn std::error::Error + Send + Sync>;
@@ -596,22 +440,11 @@ fn run_sync_server(read: Box<dyn Read + Send>, write: Box<dyn Write + Send>) {
             GenerateUsername::encode_response(generate_username())
                 .map_err(|err| -> BoxError { Box::new(err) })
         },
-    )) {
-        eprintln!("warning: could not register Muxio username handler: {err}");
-        return;
-    }
+    )
+    .map_err(|err| format!("could not register Muxio username handler: {err}"))?;
 
-    let server = setup.start();
-    {
-        let weak = Arc::downgrade(&server);
-        *lock(&self_handle) = Some(weak.clone());
-        lock(&CONNECTIONS).push(weak);
-    }
-    server.join_reader();
-    drop(server);
-    lock(&CONNECTIONS).retain(|weak| weak.upgrade().is_some());
+    Ok(())
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -636,23 +469,6 @@ mod tests {
             assert_eq!(suffix, counter + 1);
             assert!(parts.next().is_none(), "unexpected extra segment in {name}");
         }
-    }
-
-    #[test]
-    fn channel_bridge_round_trips_bytes() {
-        use tokio::sync::mpsc::unbounded_channel;
-
-        let (tx, rx) = unbounded_channel::<Vec<u8>>();
-        let writer = std::thread::spawn(move || {
-            let mut w = ChannelWriter(tx);
-            w.write_all(b"hello ").unwrap();
-            w.write_all(b"muxio").unwrap();
-        });
-        let mut reader = ChannelReader::new(rx);
-        let mut got = Vec::new();
-        reader.read_to_end(&mut got).unwrap();
-        writer.join().unwrap();
-        assert_eq!(got, b"hello muxio");
     }
 
     #[cfg(not(debug_assertions))]

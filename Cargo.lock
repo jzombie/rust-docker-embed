@@ -491,13 +491,10 @@ dependencies = [
  "clap",
  "docker-embed",
  "docker-embed-chat-example-service-definition",
+ "docker-embed-muxio-ws-service",
  "docker-embed-tiny-http-service",
  "docker-embed-vite-dev-service",
- "futures-executor",
- "futures-util",
- "muxio-rpc-service-caller",
  "muxio-rpc-service-endpoint",
- "muxio-sync-rpc-server",
  "open",
  "tokio",
 ]
@@ -540,15 +537,23 @@ dependencies = [
 ]
 
 [[package]]
-name = "docker-embed-service-traits"
+name = "docker-embed-muxio-ws-service"
 version = "0.1.0-alpha"
+dependencies = [
+ "axum",
+ "futures-executor",
+ "futures-util",
+ "muxio-rpc-service-caller",
+ "muxio-rpc-service-endpoint",
+ "muxio-sync-rpc-server",
+ "tokio",
+]
 
 [[package]]
 name = "docker-embed-tiny-http-service"
 version = "0.1.0-alpha"
 dependencies = [
  "axum",
- "docker-embed-service-traits",
  "futures-util",
  "mime_guess",
  "percent-encoding",
