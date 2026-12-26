@@ -386,7 +386,8 @@ impl Normalized {
                 tag
             }
             None => format!(
-                "{{{{ env:CARGO_PKG_NAME }}}}-docker-embed-{}",
+                "{}-docker-embed-{}",
+                "{{ env:CARGO_PKG_NAME }}",
                 input.name.to_string().to_lowercase()
             ),
         };
@@ -687,6 +688,14 @@ fn generate_script(norm: &Normalized) -> String {
     // — a plain `<context>/<dest>` source would track only the
     // previous build's outputs (circular), and a bare `RUN docker`
     // is opaque to the fingerprint.
+    // `{{ $DEST_SEGMENT }}` passed as an argument so the format
+    // string itself needs no brace escaping.
+    let copy_line = |src: &str| {
+        format!(
+            "COPY --from-workspace LOCAL {src}/{} {}\n",
+            "{{ $DEST_SEGMENT }}", "{{ $DEST_SEGMENT }}"
+        )
+    };
     let copy_block = match &norm.local_workdir {
         Some(prefix) => {
             // `COPY --from-workspace LOCAL` resolves its source from
@@ -700,15 +709,12 @@ fn generate_script(norm: &Normalized) -> String {
             // purely so the walker tracks the manifest-relative
             // context tree. The real copy after it does the work.
             format!(
-                "[bool:false] COPY --from-workspace LOCAL {}/{{{{ $DEST_SEGMENT }}}} {{{{ $DEST_SEGMENT }}}}\n\
-                 COPY --from-workspace LOCAL {}/{}/{{{{ $DEST_SEGMENT }}}} {{{{ $DEST_SEGMENT }}}}\n",
-                norm.context, prefix, norm.context
+                "[bool:false] {}{}",
+                copy_line(&norm.context),
+                copy_line(&format!("{prefix}/{}", norm.context))
             )
         }
-        None => format!(
-            "COPY --from-workspace LOCAL {}/{{{{ $DEST_SEGMENT }}}} {{{{ $DEST_SEGMENT }}}}\n",
-            norm.context
-        ),
+        None => copy_line(&norm.context),
     };
 
     let asserts: String = norm
@@ -717,8 +723,9 @@ fn generate_script(norm: &Normalized) -> String {
         .enumerate()
         .map(|(i, (file, needle))| {
             format!(
-                "\nLET $assert_body_{i}: STRING = READ \"{{{{ $DEST_SEGMENT }}}}/{}\"\n\
+                "\nLET $assert_body_{i}: STRING = READ \"{}/{}\"\n\
                  ASSERT_CONTAINS $assert_body_{i} \"{}\"\n",
+                "{{ $DEST_SEGMENT }}",
                 escape_dsl_string(file),
                 escape_dsl_string(needle)
             )
