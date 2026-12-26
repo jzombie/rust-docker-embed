@@ -108,36 +108,35 @@ fn generate_tokens(norm: &Normalized) -> TokenStream2 {
     let plain_src_lit = lit("{{ $DIST_DIR }}");
     let dest_template_lit = lit("{{ $DEST_SEGMENT }}");
 
-    let anchor_steps: Vec<TokenStream2> =
-        match std::env::var_os("CARGO_MANIFEST_DIR").and_then(|md| {
+    let anchor_steps: Vec<TokenStream2> = match std::env::var_os("CARGO_MANIFEST_DIR").and_then(
+        |md| {
             let manifest_dir = PathBuf::from(md);
             let context_abs = manifest_dir.join(&norm.context);
             let dockerfile_abs = context_abs.join(&norm.dockerfile);
             let skip_abs = manifest_dir.join(&norm.out_dir);
             let ignores = IgnoreRules::load(&manifest_dir, &context_abs);
             let files = fingerprint_files(&context_abs, &dockerfile_abs, &skip_abs, &ignores);
-            if files.is_empty() {
-                None
-            } else {
-                Some(files)
-            }
-        }) {
-            Some(files) => files
-                .iter()
-                .map(|rel| {
-                    let src_path = if norm.context.is_empty() {
-                        rel.clone()
-                    } else {
-                        format!("{}/{}", norm.context, rel)
-                    };
-                    let src = lit(&src_path);
-                    quote!([bool:false] COPY --from-workspace LOCAL #src #dest_template_lit;)
-                })
-                .collect(),
-            None => {
-                vec![quote!([bool:false] COPY --from-workspace LOCAL #anchor_src_lit #dest_template_lit;)]
-            }
-        };
+            if files.is_empty() { None } else { Some(files) }
+        },
+    ) {
+        Some(files) => files
+            .iter()
+            .map(|rel| {
+                let src_path = if norm.context.is_empty() {
+                    rel.clone()
+                } else {
+                    format!("{}/{}", norm.context, rel)
+                };
+                let src = lit(&src_path);
+                quote!([bool:false] COPY --from-workspace LOCAL #src #dest_template_lit;)
+            })
+            .collect(),
+        None => {
+            vec![
+                quote!([bool:false] COPY --from-workspace LOCAL #anchor_src_lit #dest_template_lit;),
+            ]
+        }
+    };
 
     let fail_lit = lit(
         "docker not found on PATH: install Docker Desktop or Docker Engine (and start it), then rebuild",
@@ -155,13 +154,23 @@ fn generate_tokens(norm: &Normalized) -> TokenStream2 {
         quote!(INHERIT_ENV [#(#inherit_env),*];)
     };
 
+    // Scratch exports mirror the staging subdir: a nested
+    // `out_dir` (e.g. resolved per-triple via an env template)
+    // writes its scratch export under the same tail segments,
+    // so platform-specific payloads never share one scratch
+    // slot. Single-segment staging keeps the legacy path.
+    let scratch_parent = match norm.out_dir.split_once('/') {
+        Some((_, tail)) => lit(&format!(".docker-embed/{tail}")),
+        None => lit(".docker-embed"),
+    };
+
     quote! {
         #inherit_step
         IMPORT [STD];
 
         CONST $CONTEXT_DIR : STRING = #context_lit;
         CONST $DEST_SEGMENT : STRING = #dest_lit;
-        CONST $DIST_DIR : STRING = PATH_JOIN(".docker-embed", $DEST_SEGMENT);
+        CONST $DIST_DIR : STRING = PATH_JOIN(#scratch_parent, $DEST_SEGMENT);
         CONST $DOCKERFILE_PATH : STRING = PATH_JOIN($CONTEXT_DIR, #dockerfile_lit);
         CONST $MARKER_FILE : STRING = #marker_lit;
         CONST $TAG : STRING = #tag_lit;
@@ -423,7 +432,10 @@ fn parse_ignore_line(raw: &str) -> Option<IgnorePattern> {
         return None;
     }
     let mut negated = false;
-    if let Some(rest) = line.strip_prefix("\\#").or_else(|| line.strip_prefix("\\!")) {
+    if let Some(rest) = line
+        .strip_prefix("\\#")
+        .or_else(|| line.strip_prefix("\\!"))
+    {
         line = rest.to_string();
     } else if let Some(rest) = line.strip_prefix('!') {
         negated = true;
@@ -989,10 +1001,13 @@ impl Normalized {
         };
 
         let (out_dir, _out_span) = match &input.out_dir {
-            Some(lit) => (
-                normalize_rel_path(&lit.value(), lit.span(), "out_dir")?,
-                lit.span(),
-            ),
+            Some(lit) => {
+                let resolved = resolve_env_templates(&lit.value(), lit.span(), "out_dir")?;
+                (
+                    normalize_rel_path(&resolved, lit.span(), "out_dir")?,
+                    lit.span(),
+                )
+            }
             None => (DEFAULT_OUT_DIR.to_string(), context_lit.span()),
         };
 
@@ -1124,6 +1139,56 @@ impl Normalized {
             assert_contains,
         })
     }
+}
+
+/// Resolve `{{ env:NAME }}` placeholders from the expansion
+/// environment (values a build script publishes via
+/// `cargo:rustc-env` reach the proc macro this way). Used for
+/// `out_dir` so platform-specific payloads stage under a
+/// per-target subdir instead of one shared slot. The resolved
+/// value still passes full path validation afterwards.
+fn resolve_env_templates(value: &str, span: Span, field: &str) -> syn::Result<String> {
+    let mut out = String::new();
+    let mut rest = value;
+    while let Some(start) = rest.find("{{ env:") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + "{{ env:".len()..];
+        let Some(end) = after.find("}}") else {
+            return err(
+                span,
+                format!(
+                    "docker_embed! `{field}` contains an unterminated env template (got `{value}`)"
+                ),
+            );
+        };
+        let name = after[..end].trim();
+        if name.is_empty()
+            || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            || name.chars().next().is_some_and(|c| c.is_ascii_digit())
+        {
+            return err(
+                span,
+                format!(
+                    "docker_embed! `{field}` contains an invalid env template name `{name}` (got `{value}`)"
+                ),
+            );
+        }
+        let resolved = match std::env::var(name) {
+            Ok(value) => value,
+            Err(_) => {
+                return err(
+                    span,
+                    format!(
+                        "docker_embed! `{field}` env template `{name}` is not set in the expansion environment (got `{value}`)"
+                    ),
+                );
+            }
+        };
+        out.push_str(&resolved);
+        rest = &after[end + "}}".len()..];
+    }
+    out.push_str(rest);
+    Ok(out)
 }
 
 /// Normalize a manifest-relative forward-slash path: trim trailing

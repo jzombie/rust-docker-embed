@@ -10,26 +10,11 @@ docker_embed! {
     context: "container",
     dest: "dist",
     out_dir: "container-artifacts",
-    // The CPython distribution to embed, from
-    // python-build-standalone. This pair is the version
-    // switch: change it (to a version/build that exists in
-    // that release series) and rebuild. PYTHON_TRIPLE is
-    // the host triple, injected by build.rs.
-    build_args: [
-        "PYTHON_VERSION=3.13.18",
-        "PYTHON_BUILD=20261215",
-        "PYTHON_TRIPLE={{ env:OXDOCK_PYTHON_TRIPLE }}",
-    ],
-    inherit_env: [OXDOCK_PYTHON_TRIPLE],
     assert_contains: ("app.py", "HTTPServer"),
 }
 
 fn main() -> ExitCode {
-    let Some(tarball) = Assets::get("dist/python.tar.gz") else {
-        eprintln!("embedded Python tarball (dist/python.tar.gz) is missing");
-        return ExitCode::FAILURE;
-    };
-    let python = match PythonInterpreter::instantiate(&tarball.data) {
+    let python = match PythonInterpreter::instantiate() {
         Ok(python) => python,
         Err(err) => {
             eprintln!("failed to instantiate the embedded Python interpreter: {err}");

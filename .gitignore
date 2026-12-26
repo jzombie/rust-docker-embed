@@ -1,6 +1,6 @@
 /target
 .DS_Store
-/.docker-embed
+.docker-embed/
 /.test-prebuilt
 container-artifacts/
 .oxdock-staging.lock

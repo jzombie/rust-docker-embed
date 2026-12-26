@@ -1,30 +1,27 @@
-//! Embedded Python interpreter instantiation, host-side.
+//! Embedded Python interpreter, instantiated on the host.
 //!
-//! This crate runs on the host: it takes a bare CPython install
-//! tree (interpreter + stdlib, stripped) packed as one tarball,
-//! extracts it to a fresh temp directory, and
+//! This crate owns the interpreter: its container fetches a
+//! [python-build-standalone] distribution for the host triple at
+//! compile time and embeds it via `docker_embed!` below, so
+//! callers embed only their app code and hand this crate
+//! nothing. At runtime [`PythonInterpreter::instantiate`]
+//! extracts the embedded tarball to a fresh temp directory, and
 //! [`PythonInterpreter::spawn`] / [`PythonInterpreter::run`]
 //! execute scripts with it through OxDock DSL programs, with
 //! `PYTHONHOME` pointing at the extracted tree. The DSL script
 //! itself locates the interpreter inside the tree (`bin/python`,
 //! then `bin/python3`, then `python.exe`) with `IS_FILE` probes.
 //! Dropping the handle deletes the tree. No container runs at
-//! runtime, and this crate contains no container or embedded
-//! interpreter of its own: the caller embeds the tarball in
-//! their binary (for example with `docker_embed!` over a
-//! container that fetches a [python-build-standalone]
-//! distribution for the host triple, as the python example
-//! does) and passes its bytes to
-//! [`PythonInterpreter::instantiate`].
+//! runtime.
 //!
-//! The tarball format is an install tree root (`bin/`, `lib/`,
-//! `include/` on Unix; `python.exe`, `Lib/` on Windows), as
-//! repacked from a python-build-standalone
+//! The embedded tarball format is an install tree root (`bin/`,
+//! `lib/`, `include/` on Unix; `python.exe`, `Lib/` on Windows),
+//! as repacked from a python-build-standalone
 //! `install_only_stripped` archive without its top-level
-//! directory (symlink members unpack as links). Apps layer their own site-packages on top via
-//! `PYTHONPATH`, or supply a fuller tree in the same format.
-//! The extracted interpreter is a binary for its target
-//! platform: run it on a matching host (same OS, libc, and CPU
+//! directory (symlink members unpack as links). Apps layer
+//! their own site-packages on top via `PYTHONPATH`. The
+//! extracted interpreter is a binary for its target platform:
+//! run it on a matching host (same OS, libc, and CPU
 //! architecture).
 //!
 //! [python-build-standalone]: https://github.com/astral-sh/python-build-standalone
@@ -33,9 +30,30 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use docker_embed::docker_embed;
 use docker_embed_extras::oxdock::{
     ExecOutput, GuardedPath, GuardedTempDir, SpawnedExec, oxdock_exec, oxdock_spawn,
 };
+
+// The interpreter this crate owns: the container fetches the
+// CPython distribution to embed, from python-build-standalone.
+// The version pair is the switch: change it (to a version/build
+// that exists in that release series) and rebuild.
+// PYTHON_TRIPLE is the host triple, injected by build.rs; the
+// tarball is platform-specific, so it stages under a per-triple
+// subdir of container-artifacts rather than one shared slot.
+docker_embed! {
+    name: InterpreterAssets,
+    context: "container",
+    dest: "dist",
+    out_dir: "container-artifacts/{{ env:OXDOCK_PYTHON_TRIPLE }}",
+    build_args: [
+        "PYTHON_VERSION=3.13.18",
+        "PYTHON_BUILD=20261215",
+        "PYTHON_TRIPLE={{ env:OXDOCK_PYTHON_TRIPLE }}",
+    ],
+    inherit_env: [OXDOCK_PYTHON_TRIPLE],
+}
 #[cfg(test)]
 use docker_embed_extras::{flate2, tar};
 
@@ -51,17 +69,28 @@ pub struct PythonInterpreter {
 }
 
 impl PythonInterpreter {
-    /// Instantiate an interpreter from a gzipped tarball of a
-    /// bare CPython install tree (see the crate docs for the
-    /// format): stage the bytes in a fresh temp directory and
-    /// extract them there through an OxDock DSL program
-    /// (`UNARCHIVE`, which meters expansion and fails closed on
-    /// escaping paths and unsafe symlink targets). A failed extraction
-    /// cleans up after itself. Only instantiate tarballs from
-    /// trusted builds (for example your own container build).
-    /// Locating the interpreter executable in the tree happens
-    /// in the DSL program at run/spawn time.
-    pub fn instantiate(tarball: &[u8]) -> io::Result<Self> {
+    /// Instantiate this crate's embedded interpreter: extract
+    /// the embedded CPython tarball (see the crate docs for the
+    /// format) to a fresh temp directory. Locating the
+    /// interpreter executable in the tree happens in the DSL
+    /// program at run/spawn time.
+    pub fn instantiate() -> io::Result<Self> {
+        let Some(tarball) = InterpreterAssets::get("dist/python.tar.gz") else {
+            return Err(io::Error::other(
+                "embedded Python tarball (dist/python.tar.gz) is missing",
+            ));
+        };
+        Self::instantiate_tarball(&tarball.data)
+    }
+
+    /// Instantiate from gzipped tarball bytes: stage the bytes
+    /// in a fresh temp directory and extract them there through
+    /// an OxDock DSL program (`UNARCHIVE`, which meters
+    /// expansion and fails closed on escaping paths and unsafe
+    /// symlink targets). A failed extraction cleans up after
+    /// itself. Only instantiate tarballs from trusted builds
+    /// (for example your own container build).
+    fn instantiate_tarball(tarball: &[u8]) -> io::Result<Self> {
         // GuardedTempDir owns staging creation and cleanup (on
         // error here, and on drop of the handle); only landing
         // the binary tarball bytes is plain fs, since DSL steps
@@ -191,7 +220,7 @@ mod tests {
     #[test]
     fn instantiate_extracts_and_drop_cleans_up() {
         let tarball = tarball_with(&[("bin/python", b"fake-python"), ("lib/app.py", b"pass")]);
-        let interpreter = PythonInterpreter::instantiate(&tarball).expect("instantiate");
+        let interpreter = PythonInterpreter::instantiate_tarball(&tarball).expect("instantiate");
         assert_eq!(
             fs::read(interpreter.root().join("bin/python")).expect("read python"),
             b"fake-python"
@@ -212,7 +241,7 @@ mod tests {
         // with only python3 present (as a shell-script stand-in),
         // the run must still reach it.
         let tarball = tarball_with(&[("bin/python3", b"#!/bin/sh\necho from-python3\n")]);
-        let interpreter = PythonInterpreter::instantiate(&tarball).expect("instantiate");
+        let interpreter = PythonInterpreter::instantiate_tarball(&tarball).expect("instantiate");
         let script = interpreter.root().join("app.py");
         fs::write(&script, b"").expect("write script");
         let mut output = interpreter.run(&script, &[]).expect("run");
@@ -235,7 +264,7 @@ mod tests {
             "bin/python",
             b"#!/bin/sh\necho \"pyhome=$PYTHONHOME arg=$2\"\n",
         )]);
-        let interpreter = PythonInterpreter::instantiate(&tarball).expect("instantiate");
+        let interpreter = PythonInterpreter::instantiate_tarball(&tarball).expect("instantiate");
         let script = interpreter.root().join("app.py");
         fs::write(&script, b"").expect("write script");
         let mut output = interpreter
@@ -290,6 +319,6 @@ mod tests {
     #[test]
     fn instantiate_rejects_parent_escaping_entries() {
         let tarball = raw_tar_gz(&[("../evil", b"x"), ("bin/python", b"fake")]);
-        assert!(PythonInterpreter::instantiate(&tarball).is_err());
+        assert!(PythonInterpreter::instantiate_tarball(&tarball).is_err());
     }
 }
