@@ -7,6 +7,7 @@
 docker_embed::docker_embed! {
     name: SiteAssets,
     context: "container",
+    out_dir: "prebuilt",
     // The sibling contract crate (./chat-service-definition)
     // sits outside the context; supply this package's directory
     // as the additional build context the WASM stage's
