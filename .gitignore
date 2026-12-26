@@ -1,4 +1,4 @@
 /target
 .DS_Store
 /.docker-embed
-/prebuilt
+/.test-prebuilt

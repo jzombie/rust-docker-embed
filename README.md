@@ -27,7 +27,7 @@ use docker_embed::docker_embed;
 docker_embed! {
     name: SiteAssets,
     context: "container",
-    out_dir: "prebuilt",
+    out_dir: ".test-prebuilt",
     build_args: ["VERSION={{ env:CARGO_PKG_VERSION }}"],
     inherit_env: [CARGO_PKG_VERSION],
     assert_contains: [("index.html", "<div id=\"root\">"), ("robots.txt", "User-agent")],
@@ -35,7 +35,7 @@ docker_embed! {
 
 // Keys are `<dest>/…` paths inside the binary.
 let index = SiteAssets::get("dist/index.html").unwrap();
-# let _ = std::fs::remove_dir_all("prebuilt");
+# let _ = std::fs::remove_dir_all(".test-prebuilt");
 # let _ = std::fs::remove_dir_all(".docker-embed");
 ```
 
