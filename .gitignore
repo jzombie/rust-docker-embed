@@ -2,3 +2,5 @@
 .DS_Store
 /.docker-embed
 /.test-prebuilt
+.oxdock-staging.lock
+.oxdock-staging-*

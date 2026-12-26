@@ -16,25 +16,22 @@
 //! `/app`, `npm run dev` starts Vite, and the frontend directory is
 //! bind-mounted over `/app` for live reload.
 //!
-//! Container lifecycle is an OxDock DSL program (built with `oxdock!`,
-//! values staged as script args and read back through `PARSE_ARGS`):
-//! probe for the `docker` CLI, `docker build`, then `docker run`. The
-//! runner blocks until the script ends, so [`start`] executes it on a
-//! thread, polls the dev port for readiness, and surfaces early exits
-//! over a channel; dropping the [`ViteDevServer`] runs a one-shot DSL
-//! `docker rm -f -v` for the container and joins the runner thread.
+//! Container lifecycle is OxDock DSL programs (values staged as script
+//! args and read back through `PARSE_ARGS`): probe/build run to
+//! completion through `oxdock_exec!`, the long-lived `docker run`
+//! through `oxdock_spawn!`. [`start`] polls the dev port for readiness
+//! and surfaces early exits from the spawn handle; dropping the
+//! [`ViteDevServer`] runs a one-shot DSL `docker rm -f -v` and kills
+//! the spawned run.
 
 use std::{
     net::TcpStream,
     path::{Path, PathBuf},
-    sync::mpsc,
     thread,
     time::{Duration, Instant},
 };
 
-use docker_embed_extras::oxdock::{
-    ExecIo, GuardedPath, oxdock, oxdock_parser, run_steps_with_lazy_snapshot,
-};
+use docker_embed_extras::oxdock::{GuardedPath, SpawnedExec, oxdock_exec, oxdock_spawn};
 
 /// Default dev port: Vite listens on this inside the container, and
 /// it is the default host port it is published on
@@ -91,12 +88,12 @@ impl<'a> ViteDevConfig<'a> {
     }
 }
 
-/// Handle to the background DSL runner thread driving the Vite dev
-/// container. Dropping it removes the container and joins the thread.
+/// Handle to the spawned DSL run driving the Vite dev container.
+/// Dropping it removes the container and kills the run.
 pub struct ViteDevServer {
     container: String,
     manifest_dir: PathBuf,
-    runner: Option<thread::JoinHandle<()>>,
+    server: Option<SpawnedExec>,
 }
 
 /// Build the image and start its Vite dev server in a container.
@@ -143,10 +140,13 @@ pub fn start(config: &ViteDevConfig) -> Result<ViteDevServer, String> {
     ];
     script_args.extend(config.tmpfs.iter().map(|dest| dest.to_string()));
 
-    // The DSL program: probe, build, run. It blocks in `docker run`
-    // until the container exits, so it executes on a thread; the
-    // channel reports early failure (build error, run exit) here.
-    let steps = oxdock! {
+    // Probe + build complete before the long-lived run starts, so
+    // they run through one-shot `oxdock_exec!`; a nonzero exit keeps
+    // the captured stderr for the error. Exec-form RUN with a spliced
+    // tail: direct spawn, so paths or prepare commands containing
+    // spaces survive intact.
+    let root = guarded_root(&manifest_dir)?;
+    let mut build = oxdock_exec!(&root, args: script_args.clone(), {
         IMPORT [STD];
         TYPE STRINGS = LIST<STRING>;
         TYPE FLAGS = MAP<context: STRING, image: STRING, container: STRING, dev_port: INT, public_port: INT, vite_port: INT, frontend: STRING, build_context?: STRING, prepare?: STRING>;
@@ -158,11 +158,7 @@ pub fn start(config: &ViteDevConfig) -> Result<ViteDevServer, String> {
         LET $parsed: PARSED = PARSE_ARGS(ARGV());
         LET $flags: FLAGS = $parsed.flags;
         LET $build_context: STRING = GET($flags, "build_context", "");
-        LET $prepare: STRING = GET($flags, "prepare", "");
-        LET $tmpfs: STRINGS = GET($parsed, "positionals", []);
 
-        // Exec-form RUN with a spliced tail: direct spawn, so paths
-        // or prepare commands containing spaces survive intact.
         LET $build_tail: STRINGS = [];
         IF $build_context != "" {
             LIST_APPEND $build_tail "--build-context={{ $build_context }}";
@@ -171,6 +167,27 @@ pub fn start(config: &ViteDevConfig) -> Result<ViteDevServer, String> {
         LIST_APPEND $build_tail "{{ $flags.image }}";
         LIST_APPEND $build_tail "{{ $flags.context }}";
         RUN ["docker", "build", "--target", "build", $build_tail];
+    })
+    .map_err(|err| err.to_string())?;
+    if build.exit_code != 0 {
+        let code = build.exit_code;
+        let text = build.stderr_string().unwrap_or_default();
+        return Err(format!("Vite dev image build failed (exit {code}): {text}"));
+    }
+
+    // `docker run` blocks until the container exits, so it runs
+    // through `oxdock_spawn!`; readiness and early exit poll the handle.
+    let mut server = oxdock_spawn!(&root, args: script_args, {
+        IMPORT [STD];
+        TYPE STRINGS = LIST<STRING>;
+        TYPE FLAGS = MAP<context: STRING, image: STRING, container: STRING, dev_port: INT, public_port: INT, vite_port: INT, frontend: STRING, build_context?: STRING, prepare?: STRING>;
+        TYPE PARSED = MAP<flags: FLAGS, positionals?: STRINGS>;
+        WORKSPACE SYSTEM;
+
+        LET $parsed: PARSED = PARSE_ARGS(ARGV());
+        LET $flags: FLAGS = $parsed.flags;
+        LET $prepare: STRING = GET($flags, "prepare", "");
+        LET $tmpfs: STRINGS = GET($parsed, "positionals", []);
 
         LET $run_tail: STRINGS = [];
         FOR $dest: STRING IN $tmpfs {
@@ -191,32 +208,18 @@ pub fn start(config: &ViteDevConfig) -> Result<ViteDevServer, String> {
             }
         }
         RUN ["docker", "run", "--rm", "--name", "{{ $flags.container }}", "-p", "127.0.0.1:{{ $flags.dev_port }}:{{ $flags.vite_port }}", "-e", "VITE_USE_POLLING=1", "-e", "VITE_HMR_CLIENT_PORT={{ $flags.public_port }}", "-v", "{{ $flags.frontend }}:/app", "-v", "/app/node_modules", $run_tail];
-    };
+    })
+    .map_err(|err| err.to_string())?;
 
-    let root = guarded_root(&manifest_dir)?;
-    let (done_tx, done_rx) = mpsc::channel::<Result<(), String>>();
-    let runner = thread::spawn(move || {
-        let mut io = ExecIo::default();
-        io.set_script_args(script_args);
-        let result = run_steps_with_lazy_snapshot(&root, &steps, io)
-            .map(|_| ())
-            .map_err(|err| err.to_string());
-        let _ = done_tx.send(result);
-    });
-
-    // Poll readiness until Vite accepts connections, the runner
-    // reports failure/exit, or the deadline passes.
+    // Poll readiness until Vite accepts connections, the spawned run
+    // exits, or the deadline passes.
     let deadline = Instant::now() + Duration::from_secs(180);
     let outcome: Result<(), String> = loop {
-        match done_rx.try_recv() {
-            Ok(Ok(())) => {
-                break Err("the Vite dev container exited before becoming ready".to_string());
-            }
-            Ok(Err(message)) => break Err(message),
-            Err(mpsc::TryRecvError::Empty) => {}
-            Err(mpsc::TryRecvError::Disconnected) => {
-                break Err("the Vite dev runner thread exited unexpectedly".to_string());
-            }
+        if let Some(code) = server.try_wait() {
+            break Err(format!(
+                "the Vite dev container exited early (exit {code}): {}",
+                server.stderr_string().unwrap_or_default()
+            ));
         }
         if dev_server_responds(config.dev_port) {
             break Ok(());
@@ -230,13 +233,10 @@ pub fn start(config: &ViteDevConfig) -> Result<ViteDevServer, String> {
         thread::sleep(Duration::from_millis(250));
     };
 
-    // A failed start leaves no runner (or container) behind.
-    let mut runner = Some(runner);
+    // A failed start leaves no spawned run (or container) behind.
     if let Err(message) = outcome {
         stop_container(&manifest_dir, &container);
-        if let Some(handle) = runner.take() {
-            let _ = handle.join();
-        }
+        let _ = server.kill();
         return Err(message);
     }
 
@@ -247,15 +247,15 @@ pub fn start(config: &ViteDevConfig) -> Result<ViteDevServer, String> {
     Ok(ViteDevServer {
         container,
         manifest_dir,
-        runner,
+        server: Some(server),
     })
 }
 
 impl Drop for ViteDevServer {
     fn drop(&mut self) {
         stop_container(&self.manifest_dir, &self.container);
-        if let Some(handle) = self.runner.take() {
-            let _ = handle.join();
+        if let Some(mut server) = self.server.take() {
+            let _ = server.kill();
         }
     }
 }
@@ -266,7 +266,7 @@ fn stop_container(manifest_dir: &Path, container: &str) {
     let Ok(root) = guarded_root(manifest_dir) else {
         return;
     };
-    let steps = oxdock! {
+    let _ = oxdock_exec!(&root, args: vec![format!("--container={container}")], {
         IMPORT [STD];
         TYPE FLAGS = MAP<container: STRING>;
         TYPE PARSED = MAP<flags: FLAGS>;
@@ -274,10 +274,7 @@ fn stop_container(manifest_dir: &Path, container: &str) {
         LET $parsed: PARSED = PARSE_ARGS(ARGV());
         LET $flags: FLAGS = $parsed.flags;
         RUN ["docker", "rm", "-f", "-v", "{{ $flags.container }}"];
-    };
-    let mut io = ExecIo::default();
-    io.set_script_args(vec![format!("--container={container}")]);
-    let _ = run_steps_with_lazy_snapshot(&root, &steps, io);
+    });
 }
 
 /// True once something on the dev port answers an HTTP request.

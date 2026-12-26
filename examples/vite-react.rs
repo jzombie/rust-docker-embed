@@ -1,22 +1,17 @@
-use oxdock::{oxdock, oxdock_parser, run_steps_with_lazy_snapshot, ExecIo, GuardedPath};
+use oxdock::{guarded_root_from_cargo, oxdock_exec};
 
 fn main() {
-    let steps: Vec<oxdock_parser::Step> = oxdock! {
+    let root = guarded_root_from_cargo!().expect("workspace root");
+    let mut output = oxdock_exec!(&root, args: std::env::args().skip(1).collect::<Vec<String>>(), {
         IMPORT [STD];
-        TYPE STRINGS = LIST<STRING>;
         WORKSPACE LOCAL;
-        LET $tail : STRINGS = ARGV();
+        LET $tail : LIST<STRING> = ARGV();
         RUN ["cargo", "run", "-p", "docker-embed-vite-react-example", "--", $tail];
-    };
-    let root = GuardedPath::new_root_from_str(env!("CARGO_MANIFEST_DIR")).expect("workspace root");
-    let mut io = ExecIo::default();
-    io.set_script_args(
-        std::env::args_os()
-            .skip(1)
-            .map(|arg| arg.to_string_lossy().into_owned()),
-    );
-    if let Err(err) = run_steps_with_lazy_snapshot(&root, &steps, io) {
-        eprintln!("{err}");
-        std::process::exit(1);
+    })
+    .expect("run wrapper script");
+    print!("{}", output.stdout_string().unwrap_or_default());
+    eprint!("{}", output.stderr_string().unwrap_or_default());
+    if output.exit_code != 0 {
+        std::process::exit(output.exit_code);
     }
 }

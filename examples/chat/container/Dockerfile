@@ -46,10 +46,13 @@ COPY --from=rust examples/chat/chat-service-definition ./examples/chat/chat-serv
 COPY --from=rust examples/chat/container/wasm-client ./examples/chat/container/wasm-client
 
 # Trim the copied workspace manifest in-image to the crates
-# present (values still come from the real root manifest).
+# present (values still come from the real root manifest), and drop
+# any host-local oxdock patch entry, whose path does not exist here
+# (no-op once the patch is gone).
 RUN sed -i \
       -e 's|^members = .*|members = [".", "macros", "extras", "examples/chat/chat-service-definition", "examples/chat/container/wasm-client"]|' \
       -e 's|^default-members = .*|default-members = ["extras", "examples/chat/chat-service-definition", "examples/chat/container/wasm-client"]|' \
+      -e '/^\[patch\.crates-io\]/,/^\[/{ /oxdock/d; }' \
       Cargo.toml \
  && cargo build --release --target wasm32-unknown-unknown -p docker-embed-chat-wasm-client \
  && wasm-bindgen --target web \

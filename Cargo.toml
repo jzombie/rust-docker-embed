@@ -14,7 +14,7 @@ docker-embed-tiny-http-service = { path = "services/tiny-http-service", version 
 docker-embed-vite-dev-service = { path = "services/vite-dev-service", version = "0.1.0-alpha" }
 docker-embed-muxio-ws-service = { path = "services/muxio-ws-service", version = "0.1.0-alpha" }
 docker-embed-extras = { path = "extras", version = "0.1.0-alpha" }
-oxdock = { version = "0.58.0-alpha", default-features = false }
+oxdock = { version = "0.59.0-alpha", default-features = false }
 proc-macro2 = "1"
 quote = "1"
 serde_json = "1"
@@ -29,3 +29,6 @@ description = "Build a generic Dockerfile at compile time and embed its exported
 [dependencies]
 docker-embed-macros.workspace = true
 oxdock.workspace = true
+
+[patch.crates-io]
+oxdock = { path = "../oxdock-rs/oxdock" }

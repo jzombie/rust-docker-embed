@@ -6,3 +6,7 @@ description = "Debug-build Vite dev server support for docker-embed apps: build 
 
 [dependencies]
 docker-embed-extras = { workspace = true, features = ["vite-dev"] }
+# Direct facade dependency: `oxdock_exec!`/`oxdock_spawn!` expansions
+# resolve `::oxdock::...` absolutely, which requires the facade in
+# this crate's extern prelude (the extras re-export alone is not enough).
+oxdock.workspace = true

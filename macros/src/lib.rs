@@ -149,15 +149,9 @@ fn generate_tokens(norm: &Normalized) -> TokenStream2 {
         quote!(INHERIT_ENV [#(#inherit_env),*];)
     };
 
-    // TODO(oxdock): the token walker reconstructs `LIST<STRING> =`
-    // with `>` and `=` adjacent, which lexes as the `>=` operator,
-    // hence the TYPE aliases above (generic type ends at `;`) and
-    // statement-terminating `;` throughout the generated DSL.
     quote! {
         #inherit_step
         IMPORT [STD];
-        TYPE STRINGS = LIST < STRING >;
-        TYPE ANYMAP = MAP < ANY >;
 
         CONST $CONTEXT_DIR : STRING = #context_lit;
         CONST $DEST_SEGMENT : STRING = #dest_lit;
@@ -167,9 +161,9 @@ fn generate_tokens(norm: &Normalized) -> TokenStream2 {
         CONST $TAG : STRING = #tag_lit;
         CONST $PLATFORM : STRING = #platform_lit;
         CONST $TARGET : STRING = #target_lit;
-        CONST $BUILD_ARGS : STRINGS = [#(#build_args),*];
-        CONST $DOCKER_ARGS : STRINGS = [#(#docker_args),*];
-        CONST $ASSERTS : ANYMAP = { #(#assert_entries),* };
+        CONST $BUILD_ARGS : LIST<STRING> = [#(#build_args),*];
+        CONST $DOCKER_ARGS : LIST<STRING> = [#(#docker_args),*];
+        CONST $ASSERTS : MAP<ANY> = { #(#assert_entries),* };
 
         WORKSPACE SYSTEM;
         LET $has_docker : BOOL = IS_EXEC("docker");
@@ -183,7 +177,7 @@ fn generate_tokens(norm: &Normalized) -> TokenStream2 {
             REMOVE --recursive "{{ $DIST_DIR }}";
         };
 
-        LET $argv : STRINGS = ["docker", "build", "--output", "type=local,dest={{ $DIST_DIR }}", "-t", $TAG];
+        LET $argv : LIST<STRING> = ["docker", "build", "--output", "type=local,dest={{ $DIST_DIR }}", "-t", $TAG];
         IF $PLATFORM != "" {
             LIST_APPEND $argv "--platform";
             LIST_APPEND $argv "{{ $PLATFORM }}";
@@ -230,15 +224,19 @@ fn expand(input: MacroInput) -> TokenStream2 {
 
 fn expand_inner(input: &MacroInput) -> syn::Result<TokenStream2> {
     let norm = Normalized::validate(input)?;
-    pin_workspace_root();
     let name = &input.name;
     let out_dir = LitStr::new(&norm.out_dir, input.out_dir_span());
+    // Explicit LOCAL root at the consumer manifest (#465 R2). The
+    // root field stays out of the script text, so the fingerprint
+    // (hence vendored staging validation) is location-independent.
+    let root_field = match std::env::var_os("CARGO_MANIFEST_DIR") {
+        Some(manifest_dir) => {
+            let root_lit = LitStr::new(&manifest_dir.to_string_lossy(), Span::call_site());
+            quote!(root: #root_lit,)
+        }
+        None => quote!(),
+    };
     // Emit braced DSL, not a string literal.
-    // TODO(oxdock): quote!-synthesized tokens share one call-site
-    // span, while OxDock's walker splits statements by span lines,
-    // so generated DSL relies on its command/sticky-token reconstruction
-    // when spans coincide. Span-preserving synthesis upstream would
-    // remove that coupling.
     let script_inner = generate_tokens(&norm);
     let script: TokenStream2 = proc_macro2::TokenTree::Group(proc_macro2::Group::new(
         proc_macro2::Delimiter::Brace,
@@ -252,6 +250,7 @@ fn expand_inner(input: &MacroInput) -> syn::Result<TokenStream2> {
         ::docker_embed::oxdock_embed! {
             name: #name,
             out_dir: #out_dir,
+            #root_field
             script: #script
         }
         #tracked
@@ -1121,25 +1120,6 @@ impl Normalized {
     }
 }
 
-/// Pin OxDock's `WORKSPACE LOCAL` root to this crate's manifest
-/// directory for the nested `oxdock_embed!` expansion, which runs in
-/// this same rustc process right after this macro. Without the pin,
-/// OxDock roots LOCAL at the git root, so workspace-member crates
-/// would need a location-specific descend baked into the script;
-/// that literal differs between workspace, packaged, and registry
-/// builds, and since OxDock fingerprints the raw script text, a
-/// vendored staging hash could never validate outside the tree it
-/// was recorded in. Rooting at the manifest keeps the generated
-/// script location-independent, which vendored publishing relies on.
-fn pin_workspace_root() {
-    if let Some(manifest_dir) = std::env::var_os("CARGO_MANIFEST_DIR") {
-        // SAFETY: macro expansion for one crate runs in its own rustc
-        // process, and the value is constant for that crate; the only
-        // reader that matters is the nested OxDock expansion below.
-        unsafe { std::env::set_var("OXDOCK_WORKSPACE_ROOT", &manifest_dir) };
-    }
-}
-
 /// Normalize a manifest-relative forward-slash path: trim trailing
 /// slashes, drop `.` segments, and reject empty, absolute,
 /// drive-prefixed, backslashed, or parent-escaping values.
@@ -1291,7 +1271,7 @@ mod tests {
         );
         assert!(has(&script, ".docker-embed-export"), "{script}");
         // No asserts requested: the DSL loop still exists, over an empty map.
-        assert!(has(&script, "CONST $ASSERTS: ANYMAP = {}"), "{script}");
+        assert!(has(&script, "CONST $ASSERTS: MAP<ANY> = {}"), "{script}");
     }
 
     #[test]

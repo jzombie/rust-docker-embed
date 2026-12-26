@@ -31,7 +31,7 @@ muxio-rpc-service-endpoint = { version = "=0.18.0-alpha", optional = true }
 muxio-sync-rpc-server = { version = "=0.18.0-alpha", optional = true }
 muxio-wasm-rpc-client = { version = "=0.18.0-alpha", optional = true }
 open = { version = "5", optional = true }
-oxdock = { version = "0.58.0-alpha", default-features = false, optional = true }
+oxdock = { version = "0.59.0-alpha", default-features = false, optional = true }
 percent-encoding = { version = "2", optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"], optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync"], optional = true }
