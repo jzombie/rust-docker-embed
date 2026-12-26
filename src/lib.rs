@@ -48,10 +48,11 @@
 //! }
 //! ```
 //!
-//! No `build.rs` is needed: the macro emits dependency references
-//! to every file in the context, so Cargo re-runs the expansion when
-//! any of them changes and the stored fingerprint then decides
-//! whether Docker itself re-runs.
+//! The macro emits dependency references to the context files, so
+//! editing an existing one re-runs the expansion with no `build.rs`
+//! at all. To also catch brand-new files, add a one-line `build.rs`
+//! in your crate root (see [`watch`]); the stored fingerprint then
+//! decides whether Docker itself re-runs.
 //!
 //! See the crate README for the full field reference, the caching
 //! model, and the list of deliberate non-goals (no runtime container
@@ -59,3 +60,45 @@
 
 pub use docker_embed_macros::docker_embed;
 pub use oxdock::oxdock_embed;
+
+use std::path::Path;
+
+/// Emit the `cargo:rerun-if-changed=<path>` line for `path`.
+///
+/// Call this from your `build.rs` with your Docker build context so
+/// Cargo watches the whole directory: edits and brand-new files
+/// alike re-run your crate's compilation, and with it the
+/// `docker_embed!` expansion, which then decides, via the stored
+/// fingerprint of the context inputs, whether Docker itself re-runs.
+/// The macro also emits dep-info references to the files that
+/// existed at expansion time, so edits rebuild even without this
+/// helper; this directory watch is what catches brand-new files.
+/// A proc macro cannot emit this directive itself, because Cargo
+/// honours it only from build scripts.
+pub fn watch<P: AsRef<Path>>(path: P) {
+    println!("{}", rerun_if_changed_line(path.as_ref()));
+}
+
+/// Format the exact `cargo:rerun-if-changed` directive [`watch`]
+/// prints. Exposed for tests and for build scripts that want to
+/// compose directives themselves.
+pub fn rerun_if_changed_line(path: &Path) -> String {
+    format!("cargo:rerun-if-changed={}", path.display())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn watch_line_is_the_cargo_directive() {
+        assert_eq!(
+            rerun_if_changed_line(Path::new("container")),
+            "cargo:rerun-if-changed=container"
+        );
+        assert_eq!(
+            rerun_if_changed_line(Path::new("crates/app/docker")),
+            "cargo:rerun-if-changed=crates/app/docker"
+        );
+    }
+}

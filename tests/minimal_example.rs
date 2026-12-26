@@ -90,9 +90,9 @@ fn minimal_example_embeds_and_invalidates() {
     );
 
     // Edit inside the (multi-segment, hyphenated) context: the
-    // macro's dep-info references re-run the expansion and the
-    // OxDock fingerprint must rebuild the image instead of serving
-    // the stale embedded copy. No build.rs is involved.
+    // build.rs directory watch (plus macro dep-info references)
+    // re-run the expansion and the OxDock fingerprint must rebuild
+    // the image instead of serving the stale embedded copy.
     fs::write(&hello_path, "hello from docker ROUND TWO\n").expect("rewrite hello.txt");
     let second = run_fixture();
     assert!(

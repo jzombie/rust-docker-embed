@@ -3,9 +3,12 @@ name = "docker-embed-vite-react-example"
 version.workspace = true
 edition.workspace = true
 description = "Barebones Vite + React app built in Docker at compile time and served from the binary by docker-embed-tiny-http-service"
-include = ["src/**/*", "README.md", "assets/**/*", "container/*", "container/**/*", "prebuilt/*", "prebuilt/**/*"]
+include = ["src/**/*", "build.rs", "README.md", "assets/**/*", "container/*", "container/**/*", "prebuilt/*", "prebuilt/**/*"]
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
 docker-embed.workspace = true
 docker-embed-tiny-http-service.workspace = true
+
+[build-dependencies]
+docker-embed.workspace = true

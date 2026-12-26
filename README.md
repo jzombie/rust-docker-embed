@@ -14,6 +14,9 @@ Add the crate to your `Cargo.toml`:
 ```toml
 [dependencies]
 docker-embed = "0.1.0-alpha"
+
+[build-dependencies]
+docker-embed = "0.1.0-alpha"
 ```
 
 Then invoke the macro in your code:
@@ -34,21 +37,28 @@ docker_embed! {
 let index = SiteAssets::get("dist/index.html").unwrap();
 ```
 
-Changing a file in the Docker context rebuilds automatically, with
-no `build.rs`: the macro emits a dependency reference to the
-context files (the same dep-info mechanism `include_bytes!` uses),
-so Cargo treats them like Rust inputs. Edit an existing file under
-`container/` and the crate recompiles, the stored fingerprint
-mismatches, Docker re-runs, and the new output is embedded. Known
-limitation: a brand-new file added to the context on its own
-(nothing else changed) is missed until the next recompile for
-another reason (editing a tracked file or any Rust source, for
-example), because Cargo only watches the files listed when the
-macro last ran and the fingerprint is only computed inside a
-compilation; files
-over 32 MiB are not tracked (the dummy reference reads each file at
-compile time); and `node_modules/`, `target/`, `.git/`, and staging
-directories are never tracked, though they are still fingerprinted
+Changing a file in the Docker context rebuilds Docker
+automatically. Two mechanisms cooperate: the macro emits a
+dependency reference to each tracked context file (the same
+dep-info mechanism `include_bytes!` uses), so editing an existing
+file under `container/` recompiles the crate even with no
+`build.rs`; and a one-line `build.rs` in your crate root (the
+directory containing `Cargo.toml`) watches the whole context
+directory, so brand-new files are caught too:
+
+```rust
+fn main() {
+    docker_embed::watch("container");
+}
+```
+
+Either way the crate recompiles, the stored fingerprint mismatches,
+Docker re-runs, and the new output is embedded. Without the
+`build.rs`, a brand-new file added on its own (nothing else
+changed) is missed until the next recompile for another reason,
+because Cargo only watches files listed when the macro last ran;
+files over 32 MiB and `node_modules/`, `target/`, `.git/`, and
+staging directories are likewise only fingerprinted, not tracked,
 whenever the expansion runs.
 
 ## What is OxDock?
@@ -150,10 +160,11 @@ Consequences worth knowing:
   or `target/` directory inside `context` changes the fingerprint
   whenever it changes. Note that `.dockerignore` only trims what is
   sent to Docker; it does not exclude paths from the fingerprint.
-- **Context files are tracked without a `build.rs`.** The macro
-  emits a dependency reference to each tracked context file, so
-  editing one re-runs the expansion. (Size cap and exclusions as
-  noted above.)
+- **Context changes are tracked two ways.** The macro emits
+  dep-info references to tracked context files (edits re-run the
+  expansion even with no `build.rs`), and the one-line `build.rs`
+  watch above additionally catches brand-new files by watching the
+  whole directory. (Size cap and exclusions as noted above.)
 - **Publishing.** People building your crate from the registry may
   have no Docker daemon, and their source tree may be read-only, so
   a published crate must ship the staged `prebuilt/` tree (with its
