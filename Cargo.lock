@@ -517,6 +517,7 @@ dependencies = [
  "bitcode",
  "chrono",
  "clap",
+ "flate2",
  "futures-executor",
  "futures-util",
  "js-sys",
@@ -530,6 +531,7 @@ dependencies = [
  "oxdock",
  "percent-encoding",
  "reqwest",
+ "tar",
  "tokio",
  "tokio-tungstenite 0.26.2",
  "wasm-bindgen",
@@ -558,6 +560,22 @@ name = "docker-embed-muxio-ws-service"
 version = "0.1.0-alpha"
 dependencies = [
  "docker-embed-extras",
+]
+
+[[package]]
+name = "docker-embed-python-example"
+version = "0.1.0-alpha"
+dependencies = [
+ "docker-embed",
+ "docker-embed-python-interpreter-service",
+]
+
+[[package]]
+name = "docker-embed-python-interpreter-service"
+version = "0.1.0-alpha"
+dependencies = [
+ "docker-embed-extras",
+ "oxdock",
 ]
 
 [[package]]

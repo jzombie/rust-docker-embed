@@ -1,0 +1,9 @@
+[package]
+name = "docker-embed-python-interpreter-service"
+version.workspace = true
+edition.workspace = true
+description = "Host-side instantiation of an embedded Python interpreter tarball: extract to a temp tree and spawn it natively"
+
+[dependencies]
+docker-embed-extras = { workspace = true, features = ["python", "vite-dev"] }
+oxdock.workspace = true

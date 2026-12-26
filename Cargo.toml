@@ -1,6 +1,6 @@
 [workspace]
-members = [".", "macros", "services/tiny-http-service", "services/vite-dev-service", "services/muxio-ws-service", "extras", "examples/minimal", "examples/vite-react", "examples/chat", "examples/chat/chat-service-definition", "examples/chat/container/wasm-client"]
-default-members = [".", "macros", "services/tiny-http-service", "services/vite-dev-service", "services/muxio-ws-service", "extras"]
+members = [".", "macros", "services/tiny-http-service", "services/vite-dev-service", "services/muxio-ws-service", "services/python-interpreter-service", "extras", "examples/minimal", "examples/vite-react", "examples/chat", "examples/chat/chat-service-definition", "examples/chat/container/wasm-client", "examples/python"]
+default-members = [".", "macros", "services/tiny-http-service", "services/vite-dev-service", "services/muxio-ws-service", "services/python-interpreter-service", "extras"]
 resolver = "2"
 
 [workspace.package]
@@ -13,6 +13,7 @@ docker-embed-macros = { path = "macros", version = "0.1.0-alpha" }
 docker-embed-tiny-http-service = { path = "services/tiny-http-service", version = "0.1.0-alpha" }
 docker-embed-vite-dev-service = { path = "services/vite-dev-service", version = "0.1.0-alpha" }
 docker-embed-muxio-ws-service = { path = "services/muxio-ws-service", version = "0.1.0-alpha" }
+docker-embed-python-interpreter-service = { path = "services/python-interpreter-service", version = "0.1.0-alpha" }
 docker-embed-extras = { path = "extras", version = "0.1.0-alpha" }
 oxdock = { version = "0.59.0-alpha", default-features = false }
 proc-macro2 = "1"

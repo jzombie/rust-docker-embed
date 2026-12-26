@@ -2,7 +2,7 @@
 name = "docker-embed-extras"
 version.workspace = true
 edition.workspace = true
-description = "Non-core docker-embed dependency base: opt-in re-exports of axum, tokio, futures, reqwest, the Muxio crates, oxdock, mime_guess, percent-encoding, clap, chrono, and open, for the docker-embed service crates and consuming binaries"
+description = "Non-core docker-embed dependency base: opt-in re-exports of axum, tokio, futures, reqwest, the Muxio crates, oxdock, mime_guess, percent-encoding, clap, chrono, open, tar, and flate2, for the docker-embed service crates and consuming binaries"
 
 [features]
 default = []
@@ -15,12 +15,14 @@ muxio-wasm = ["muxio-rpc-service", "dep:muxio-rpc-service-endpoint", "dep:muxio-
 cli = ["dep:clap"]
 chrono = ["dep:chrono"]
 open = ["dep:open"]
+python = ["dep:flate2", "dep:tar"]
 
 [dependencies]
 axum = { version = "0.8", features = ["ws"], optional = true }
 bitcode = { version = "0.6.9", optional = true }
 chrono = { version = "0.4", optional = true }
 clap = { version = "4", features = ["derive"], optional = true }
+flate2 = { version = "1", optional = true }
 futures-executor = { version = "0.3", optional = true }
 futures-util = { version = "0.3", optional = true }
 js-sys = { version = "0.3", optional = true }
@@ -35,6 +37,7 @@ oxdock = { version = "0.59.0-alpha", default-features = false, optional = true }
 percent-encoding = { version = "2", optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"], optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync"], optional = true }
+tar = { version = "0.4", optional = true }
 tokio-tungstenite = { version = "0.26", optional = true }
 wasm-bindgen = { version = "=0.2.114", optional = true }
 wasm-bindgen-futures = { version = "0.4", optional = true }

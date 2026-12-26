@@ -11,7 +11,7 @@
 //! `bitcode` (contract serialization) and `js-sys`/`wasm-bindgen`/
 //! `wasm-bindgen-futures` (WASM client);
 //! `vite-dev`: `oxdock`; `cli`/`chrono`/`open`: `clap`/`chrono`/
-//! `open`). The service crates depend on
+//! `open`; `python`: `flate2`/`tar`). The service crates depend on
 //! this crate for those dependencies, so a consuming binary takes
 //! its axum/tokio/clap/etc. types from here instead of declaring
 //! them itself.
@@ -78,3 +78,9 @@ pub use chrono;
 
 #[cfg(feature = "open")]
 pub use open;
+
+#[cfg(feature = "python")]
+pub use flate2;
+
+#[cfg(feature = "python")]
+pub use tar;

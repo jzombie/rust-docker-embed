@@ -1,0 +1,13 @@
+[package]
+name = "docker-embed-python-example"
+version.workspace = true
+edition.workspace = true
+publish = false
+description = "Python stdlib HTTP app embedded via docker-embed (container fetches a python-build-standalone tree for the host triple) and instantiated on the host by docker-embed-python-interpreter-service"
+
+[dependencies]
+docker-embed.workspace = true
+docker-embed-python-interpreter-service.workspace = true
+
+[build-dependencies]
+docker-embed.workspace = true
