@@ -27,7 +27,6 @@
 use proc_macro::TokenStream;
 use proc_macro2::{Span, TokenStream as TokenStream2};
 use quote::quote;
-use std::path::{Path, PathBuf};
 use syn::parse::{Parse, ParseStream};
 use syn::{Ident, LitStr, Token};
 use syn::{bracketed, parenthesized};
@@ -54,7 +53,6 @@ fn generate_tokens(norm: &Normalized) -> TokenStream2 {
     let tag_lit = lit(&norm.tag);
     let platform_lit = lit(norm.platform.as_deref().unwrap_or(""));
     let target_lit = lit(norm.target.as_deref().unwrap_or(""));
-    let workdir_prefix_lit = lit(norm.local_workdir.as_deref().unwrap_or(""));
     let build_args: Vec<LitStr> = norm.build_args.iter().map(|v| lit(v)).collect();
     let docker_args: Vec<LitStr> = norm.docker_args.iter().map(|v| lit(v)).collect();
     let assert_entries: Vec<TokenStream2> = norm
@@ -78,14 +76,7 @@ fn generate_tokens(norm: &Normalized) -> TokenStream2 {
     // (`{{ $DEST_SEGMENT }}{{ $DEST_SEGMENT }}` reads as one arg).
     let anchor_src_lit = lit(&format!("{}/{}", norm.context, "{{ $DEST_SEGMENT }}"));
     let plain_src_lit = lit("{{ $CONTEXT_DIR }}/{{ $DEST_SEGMENT }}");
-    let prefixed_src_lit = lit("{{ $WORKDIR_PREFIX }}/{{ $CONTEXT_DIR }}/{{ $DEST_SEGMENT }}");
     let dest_template_lit = lit("{{ $DEST_SEGMENT }}");
-    // Workspace-member crates: OxDock resolves LOCAL against the
-    // git/workspace root, so descend into this crate's directory
-    // first (in the DSL: PATH_JOIN(prefix, ".") + WORKDIR; an empty
-    // prefix resolves to "." (the LOCAL root itself).
-    let workdir =
-        quote!(LET $workdir : STRING = PATH_JOIN($WORKDIR_PREFIX, "."); WORKDIR "{{ $workdir }}";);
 
     let fail_lit = lit(
         "docker not found on PATH: install Docker Desktop or Docker Engine (and start it), then rebuild",
@@ -115,7 +106,6 @@ fn generate_tokens(norm: &Normalized) -> TokenStream2 {
         CONST $TAG : STRING = #tag_lit;
         CONST $PLATFORM : STRING = #platform_lit;
         CONST $TARGET : STRING = #target_lit;
-        CONST $WORKDIR_PREFIX : STRING = #workdir_prefix_lit;
         CONST $BUILD_ARGS : STRINGS = [#(#build_args),*];
         CONST $DOCKER_ARGS : STRINGS = [#(#docker_args),*];
         CONST $ASSERTS : ANYMAP = { #(#assert_entries),* };
@@ -125,7 +115,6 @@ fn generate_tokens(norm: &Normalized) -> TokenStream2 {
         IF !$has_docker { FAIL #fail_lit; };
 
         WORKSPACE LOCAL;
-        #workdir
         LET $has_dist : BOOL = IS_DIR($DIST_DIR);
         IF $has_dist {
             LET $has_marker : BOOL = IS_FILE(PATH_JOIN($DIST_DIR, $MARKER_FILE));
@@ -156,11 +145,7 @@ fn generate_tokens(norm: &Normalized) -> TokenStream2 {
 
         WORKSPACE SNAPSHOT;
         [bool:false] COPY --from-workspace LOCAL #anchor_src_lit #dest_template_lit;
-        IF $WORKDIR_PREFIX != "" {
-            COPY --from-workspace LOCAL #prefixed_src_lit #dest_template_lit;
-        } ELSE {
-            COPY --from-workspace LOCAL #plain_src_lit #dest_template_lit;
-        };
+        COPY --from-workspace LOCAL #plain_src_lit #dest_template_lit;
         REMOVE "{{ $DEST_SEGMENT }}/{{ $MARKER_FILE }}";
         FOR $file : STRING, $needle : STRING IN $ASSERTS {
             LET $body : STRING = READ "{{ $DEST_SEGMENT }}/{{ $file }}";
@@ -184,6 +169,7 @@ fn expand(input: MacroInput) -> TokenStream2 {
 
 fn expand_inner(input: &MacroInput) -> syn::Result<TokenStream2> {
     let norm = Normalized::validate(input)?;
+    pin_workspace_root();
     let name = &input.name;
     let out_dir = LitStr::new(&norm.out_dir, input.out_dir_span());
     // Emit braced DSL, not a string literal.
@@ -472,11 +458,6 @@ struct Normalized {
     /// Deduplicated, `CARGO_PKG_NAME` first.
     inherit_env: Vec<String>,
     assert_contains: Vec<(String, String)>,
-    /// Manifest directory relative to the root OxDock resolves
-    /// `WORKSPACE LOCAL` against (git root, else manifest dir), when
-    /// the two differ, emitted as a `WORKDIR` prefix so
-    /// manifest-relative paths work for workspace-member crates.
-    local_workdir: Option<String>,
 }
 
 impl Normalized {
@@ -604,60 +585,26 @@ impl Normalized {
             docker_args,
             inherit_env,
             assert_contains,
-            local_workdir: local_workdir_prefix(),
         })
     }
 }
 
-/// The directory OxDock's `discover_workspace_root` will resolve
-/// `WORKSPACE LOCAL` against for the crate being compiled,
-/// replicating its precedence: `$OXDOCK_WORKSPACE_ROOT` when set to
-/// an absolute path, else the nearest ancestor containing a `.git`
-/// entry (the git root), else the manifest directory itself.
-fn oxdock_local_root(manifest_dir: &Path) -> PathBuf {
-    if let Ok(root) = std::env::var("OXDOCK_WORKSPACE_ROOT") {
-        let root = PathBuf::from(root);
-        if root.is_absolute() {
-            return root;
-        }
-    }
-    for ancestor in manifest_dir.ancestors() {
-        if ancestor.join(".git").exists() {
-            return ancestor.to_path_buf();
-        }
-    }
-    manifest_dir.to_path_buf()
-}
-
-/// Manifest directory relative to OxDock's LOCAL root, when they
-/// differ (the usual case for a workspace-member crate inside a git
-/// repository). Emitted as a `WORKDIR` prefix in the generated
-/// script's LOCAL section: execution then resolves manifest-relative
-/// paths under the crate directory, while the fingerprinted COPY
-/// source stays manifest-relative, which is the root OxDock's
-/// fingerprint walker resolves tracked inputs against. When the
-/// crate is the LOCAL root itself (root-package crates), there is
-/// nothing to emit.
-fn local_workdir_prefix() -> Option<String> {
-    let manifest_dir = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR")?);
-    let root = oxdock_local_root(&manifest_dir);
-    relative_workdir(&manifest_dir, &root)
-}
-
-fn relative_workdir(manifest_dir: &Path, local_root: &Path) -> Option<String> {
-    let relative = manifest_dir.strip_prefix(local_root).ok()?;
-    if relative.as_os_str().is_empty() {
-        return None;
-    }
-    let joined = relative
-        .components()
-        .map(|c| c.as_os_str().to_string_lossy().into_owned())
-        .collect::<Vec<_>>()
-        .join("/");
-    if joined.is_empty() {
-        None
-    } else {
-        Some(joined)
+/// Pin OxDock's `WORKSPACE LOCAL` root to this crate's manifest
+/// directory for the nested `oxdock_embed!` expansion, which runs in
+/// this same rustc process right after this macro. Without the pin,
+/// OxDock roots LOCAL at the git root, so workspace-member crates
+/// would need a location-specific descend baked into the script;
+/// that literal differs between workspace, packaged, and registry
+/// builds, and since OxDock fingerprints the raw script text, a
+/// vendored staging hash could never validate outside the tree it
+/// was recorded in. Rooting at the manifest keeps the generated
+/// script location-independent, which vendored publishing relies on.
+fn pin_workspace_root() {
+    if let Some(manifest_dir) = std::env::var_os("CARGO_MANIFEST_DIR") {
+        // SAFETY: macro expansion for one crate runs in its own rustc
+        // process, and the value is constant for that crate; the only
+        // reader that matters is the nested OxDock expansion below.
+        unsafe { std::env::set_var("OXDOCK_WORKSPACE_ROOT", &manifest_dir) };
     }
 }
 
@@ -931,42 +878,15 @@ mod tests {
     }
 
     #[test]
-    fn relative_workdir_for_member_crates() {
-        let root = Path::new("/repo");
-        assert_eq!(relative_workdir(Path::new("/repo"), root), None);
-        assert_eq!(
-            relative_workdir(Path::new("/repo/examples/vite-react"), root),
-            Some("examples/vite-react".to_string())
-        );
-        assert_eq!(
-            relative_workdir(Path::new("/repo/crates/my-app"), root),
-            Some("crates/my-app".to_string())
-        );
-        // Manifest outside the LOCAL root: no prefix we could emit.
-        assert_eq!(relative_workdir(Path::new("/elsewhere/app"), root), None);
-    }
-
-    #[test]
-    fn local_workdir_prefix_rendered_in_local_section() {
-        let parsed = parse(r#"context: "container""#);
-        let mut norm = Normalized::validate(&parsed).expect("validate");
-        norm.local_workdir = Some("examples/vite-react".to_string());
-        let script = generate_tokens(&norm).to_string();
-        let local_at = script.find("WORKSPACE LOCAL").expect("LOCAL section");
-        let workdir_at = script
-            .find("WORKDIR \"{{ $workdir }}\"")
-            .expect("WORKDIR line");
-        assert!(
-            has(
-                &script,
-                "CONST $WORKDIR_PREFIX: STRING = \"examples/vite-react\""
-            ),
-            "{script}"
-        );
-        assert!(local_at < workdir_at, "{script}");
-        // The guarded-off anchor copy stays manifest-relative for
-        // the fingerprint walker; the real copy carries the prefix
-        // because --from-workspace resolves from the LOCAL root.
+    fn script_is_location_independent() {
+        // OxDock fingerprints the raw script text, so no
+        // location-specific literal (workspace prefix, manifest
+        // path) may appear in it: vendored staging hashes must
+        // validate in workspace, packaged, and registry builds
+        // alike. The manifest root is pinned via env instead.
+        let script = script_for(r#"context: "container""#);
+        assert!(!script.contains("WORKDIR_PREFIX"), "{script}");
+        assert!(!script.contains("WORKDIR"), "{script}");
         assert!(
             has(
                 &script,
@@ -977,7 +897,7 @@ mod tests {
         assert!(
             has(
                 &script,
-                "COPY --from-workspace LOCAL \"{{ $WORKDIR_PREFIX }}/{{ $CONTEXT_DIR }}/{{ $DEST_SEGMENT }}\" \"{{ $DEST_SEGMENT }}\""
+                "COPY --from-workspace LOCAL \"{{ $CONTEXT_DIR }}/{{ $DEST_SEGMENT }}\" \"{{ $DEST_SEGMENT }}\""
             ),
             "{script}"
         );
