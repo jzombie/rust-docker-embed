@@ -32,7 +32,7 @@ use std::path::{Path, PathBuf};
 
 use docker_embed::docker_embed;
 use docker_embed_extras::oxdock::{
-    ExecOutput, GuardedPath, GuardedTempDir, SpawnedExec, oxdock_exec, oxdock_spawn,
+    ExecOutput, GuardedPath, GuardedTempDir, SpawnedExec, command_path, oxdock_spawn,
 };
 
 // The interpreter this crate owns: the container fetches the
@@ -96,15 +96,50 @@ impl PythonInterpreter {
         // the binary tarball bytes is plain fs, since DSL steps
         // and staged argv are text.
         let staging = GuardedPath::tempdir().map_err(io::Error::other)?;
-        let staging_path = staging.as_guarded_path().as_path().to_path_buf();
+        // `command_path`: plain spelling (no `\\?\` verbatim
+        // prefix) for paths shown to users or handed to child
+        // processes like `PYTHONHOME`; the guard itself keeps
+        // its canonical root for containment.
+        let staging_path = command_path(staging.as_guarded_path()).into_owned();
         fs::write(staging_path.join("python.tar.gz"), tarball)?;
         let root = staging.as_guarded_path().clone();
-        let mut output = oxdock_exec!(&root, args: Vec::<String>::new(), {
+        // Spawned (not exec) so the DSL progress line can be
+        // drained to stderr live: extraction writes thousands
+        // of files and can take seconds on slow disks or under
+        // real-time AV scanning, and must not read as a hang.
+        let msg = format!(
+            "extracting embedded Python interpreter ({:.1} MB) to {}...",
+            tarball.len() as f64 / 1_000_000.0,
+            staging_path.join("tree").display()
+        );
+        let mut extraction = oxdock_spawn!(&root, {
             IMPORT [STD];
             WORKSPACE LOCAL;
+            ECHO_STDERR #msg;
             UNARCHIVE python.tar.gz tree;
         })
         .map_err(io::Error::other)?;
+        use std::io::Write as _;
+        let mut shown = 0usize;
+        loop {
+            if let Ok(text) = extraction.stderr_string()
+                && text.len() > shown
+            {
+                eprint!("{}", &text[shown..]);
+                let _ = std::io::stderr().flush();
+                shown = text.len();
+            }
+            if extraction.try_wait().is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        let mut output = extraction.wait();
+        if let Ok(text) = output.stderr_string()
+            && text.len() > shown
+        {
+            eprint!("{}", &text[shown..]);
+        }
         if output.exit_code != 0 {
             let code = output.exit_code;
             let stderr = output.stderr_string().unwrap_or_default();
@@ -317,6 +352,22 @@ mod tests {
         let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
         encoder.write_all(&tar).expect("write tar");
         encoder.finish().expect("finish gzip")
+    }
+
+    // Windows: the canonicalized guard root carries a `\\?\`
+    // verbatim prefix; every path handed to users or child
+    // processes (`root()`, the extraction message, `PYTHONHOME`)
+    // must use the plain spelling instead.
+    #[cfg(windows)]
+    #[test]
+    fn root_path_omits_verbatim_prefix() {
+        let tarball = tarball_with(&[("bin/python", b"fake-python")]);
+        let interpreter = PythonInterpreter::instantiate_tarball(&tarball).expect("instantiate");
+        let shown = interpreter.root().display().to_string();
+        assert!(
+            !shown.starts_with(r"\\?\"),
+            "root path should be plain, got {shown}"
+        );
     }
 
     #[test]
