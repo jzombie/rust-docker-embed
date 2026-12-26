@@ -2,13 +2,12 @@
 
 A barebones Vite + React app (plain JavaScript, no TypeScript) built
 inside Docker at `cargo build` time, embedded into a Rust binary by
-`docker-embed`, and served by a tiny std-only web server in that
-same binary.
+`docker-embed`, and served in that same binary by the
+`docker-embed-tiny-http-service` crate (axum underneath).
 
 ```sh
 cargo run -p docker-embed-vite-react-example            # serves on 127.0.0.1:3000
 cargo run -p docker-embed-vite-react-example -- --port 8080
-cargo run -p docker-embed-vite-react-example -- --list  # list embedded files, no server
 ```
 
 Needs a running Docker daemon for the build only (first build pulls
@@ -26,7 +25,7 @@ container/            everything container-related
 ├── index.html
 └── src/main.jsx      the whole app: a counter button
 src/main.rs           docker_embed! invocation + clap CLI + serve() call
-../../services/tiny-http-service  the tiny std-only server crate (`docker-embed-tiny-http-service`), extracted for reuse
+../../services/tiny-http-service  the HTTP service crate (`docker-embed-tiny-http-service`, axum underneath)
 build.rs              docker_embed::watch("container")
 ```
 

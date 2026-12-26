@@ -2,6 +2,10 @@
 name = "docker-embed-tiny-http-service"
 version.workspace = true
 edition.workspace = true
-description = "Tiny std-only HTTP server for assets embedded by docker-embed (generic over the generated accessor type)"
+description = "Tiny HTTP service for assets embedded by docker-embed, powered by axum (generic over the generated accessor type)"
 
 [dependencies]
+axum = "0.8"
+mime_guess = "2"
+percent-encoding = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time"] }

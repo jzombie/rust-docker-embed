@@ -1,38 +1,20 @@
 [workspace]
 members = [".", "docker-embed-macros", "services/tiny-http-service", "examples/minimal", "examples/vite-react"]
-# Both examples are workspace members so they inherit this
-# workspace's package metadata and dependencies, but neither is a
-# default member: plain `cargo build` / `cargo test` at the root must
-# never require a running Docker daemon (building an example runs
-# `docker build` via the macro). Run them explicitly, e.g.
-# `cargo run -p docker-embed-vite-react-example`; the facade
-# integration test builds the minimal fixture itself and gates on
-# Docker availability.
 default-members = [".", "docker-embed-macros", "services/tiny-http-service"]
 resolver = "2"
 
-# Single source of truth for every workspace crate's version and
-# edition. Bump `version` here only — all members inherit it.
 [workspace.package]
 version = "0.1.0-alpha"
 edition = "2024"
 
-# Single source of truth for dependencies. Members inherit each entry
-# with `<dep>.workspace = true`; internal path crates and shared
-# external crates are updated here only.
 [workspace.dependencies]
 docker-embed = { path = "." }
 docker-embed-macros = { path = "docker-embed-macros" }
 docker-embed-tiny-http-service = { path = "services/tiny-http-service" }
-# Macros-only OxDock: `oxdock_embed!` runs the generated DSL script
-# during rustc and bakes staged files in via include_bytes!. No CLI
-# runner is compiled into consumer artifacts. Keep this in step with
-# the OxDock version docker-embed-macros generates scripts for.
 oxdock = { version = "0.58.0-alpha", default-features = false }
 proc-macro2 = "1"
 quote = "1"
 syn = "2"
-clap = { version = "4", features = ["derive"] }
 
 [package]
 name = "docker-embed"

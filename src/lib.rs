@@ -34,7 +34,7 @@
 //!     out_dir: "prebuilt",
 //!     build_args: ["VERSION={{ env:CARGO_PKG_VERSION }}"],
 //!     inherit_env: [CARGO_PKG_VERSION],
-//!     assert_contains: ("index.html", "<div id=\"root\">"),
+//!     assert_contains: [("index.html", "<div id=\"root\">"), ("robots.txt", "User-agent")],
 //! }
 //!
 //! fn main() {

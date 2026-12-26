@@ -114,9 +114,12 @@ struct MacroInput {
     /// `CARGO_PKG_NAME` is always inherited; repeating it is harmless.
     inherit_env: Vec<(String, Span)>,
     inherit_env_seen: bool,
-    /// Optional `(file, needle)`: fail the compile unless the exported
-    /// `<dest>/<file>` contains `needle`.
-    assert_contains: Option<(LitStr, LitStr)>,
+    /// Optional assertion pairs `(file, needle)`, written either as
+    /// one pair `("index.html", "...")` or a list of pairs
+    /// `[("a.txt", "..."), ("b.txt", "...")]`: fail the compile
+    /// unless each exported `<dest>/<file>` contains its `needle`.
+    assert_contains: Vec<(LitStr, LitStr)>,
+    assert_contains_seen: bool,
 }
 
 impl MacroInput {
@@ -150,7 +153,8 @@ impl Parse for MacroInput {
             docker_args_seen: false,
             inherit_env: Vec::new(),
             inherit_env_seen: false,
-            assert_contains: None,
+            assert_contains: Vec::new(),
+            assert_contains_seen: false,
         };
 
         while !input.is_empty() {
@@ -229,24 +233,25 @@ impl Parse for MacroInput {
                     parsed.inherit_env = parse_env_list(input)?;
                 }
                 "assert_contains" => {
-                    if parsed.assert_contains.is_some() {
+                    if parsed.assert_contains_seen {
                         return err(
                             label_span,
                             "duplicate `assert_contains` field in docker_embed!",
                         );
                     }
-                    let content;
-                    parenthesized!(content in input);
-                    let file: LitStr = content.parse()?;
-                    content.parse::<Token![,]>()?;
-                    let needle: LitStr = content.parse()?;
-                    if !content.is_empty() {
-                        return err(
-                            content.span(),
-                            "assert_contains expects exactly (file, needle)",
-                        );
+                    parsed.assert_contains_seen = true;
+                    if input.peek(syn::token::Bracket) {
+                        let content;
+                        bracketed!(content in input);
+                        while !content.is_empty() {
+                            parsed.assert_contains.push(parse_assert_pair(&content)?);
+                            if !content.is_empty() {
+                                content.parse::<Token![,]>()?;
+                            }
+                        }
+                    } else {
+                        parsed.assert_contains.push(parse_assert_pair(input)?);
                     }
-                    parsed.assert_contains = Some((file, needle));
                 }
                 other => {
                     return err(
@@ -271,6 +276,21 @@ impl Parse for MacroInput {
         }
         Ok(parsed)
     }
+}
+
+fn parse_assert_pair(input: ParseStream) -> syn::Result<(LitStr, LitStr)> {
+    let content;
+    parenthesized!(content in input);
+    let file: LitStr = content.parse()?;
+    content.parse::<Token![,]>()?;
+    let needle: LitStr = content.parse()?;
+    if !content.is_empty() {
+        return err(
+            content.span(),
+            "assert_contains entries expect exactly (file, needle)",
+        );
+    }
+    Ok((file, needle))
 }
 
 fn parse_litstr_list(input: ParseStream) -> syn::Result<Vec<LitStr>> {
@@ -320,7 +340,7 @@ struct Normalized {
     docker_args: Vec<String>,
     /// Deduplicated, `CARGO_PKG_NAME` first.
     inherit_env: Vec<String>,
-    assert_contains: Option<(String, String)>,
+    assert_contains: Vec<(String, String)>,
     /// Manifest directory relative to the root OxDock resolves
     /// `WORKSPACE LOCAL` against (git root, else manifest dir), when
     /// the two differ — emitted as a `WORKDIR` prefix so
@@ -434,13 +454,11 @@ impl Normalized {
             }
         }
 
-        let assert_contains = match &input.assert_contains {
-            Some((file, needle)) => {
-                let file = normalize_rel_path(&file.value(), file.span(), "assert_contains file")?;
-                Some((file, needle.value()))
-            }
-            None => None,
-        };
+        let mut assert_contains = Vec::new();
+        for (file, needle) in &input.assert_contains {
+            let file = normalize_rel_path(&file.value(), file.span(), "assert_contains file")?;
+            assert_contains.push((file, needle.value()));
+        }
 
         Ok(Normalized {
             context,
@@ -752,13 +770,13 @@ fn generate_script(norm: &Normalized) -> String {
     }
     s.push_str("REMOVE {{ $DIST_DIR }}/{{ $MARKER_FILE }}\n");
 
-    if let Some((file, needle)) = &norm.assert_contains {
+    for (i, (file, needle)) in norm.assert_contains.iter().enumerate() {
         s.push_str(&format!(
-            "\nLET $assert_body: STRING = READ \"{{{{ $DIST_DIR }}}}/{}\"\n",
+            "\nLET $assert_body_{i}: STRING = READ \"{{{{ $DIST_DIR }}}}/{}\"\n",
             escape_dsl_string(file)
         ));
         s.push_str(&format!(
-            "ASSERT_CONTAINS $assert_body \"{}\"\n",
+            "ASSERT_CONTAINS $assert_body_{i} \"{}\"\n",
             escape_dsl_string(needle)
         ));
     }
@@ -870,7 +888,7 @@ mod tests {
             "{script}"
         );
         assert!(
-            script.contains("ASSERT_CONTAINS $assert_body \"<div id=\\\"root\\\">\""),
+            script.contains("ASSERT_CONTAINS $assert_body_0 \"<div id=\\\"root\\\">\""),
             "{script}"
         );
     }
@@ -975,6 +993,31 @@ mod tests {
             ),
             "{script}"
         );
+    }
+
+    #[test]
+    fn multiple_assertions_list_form_and_single_form_compat() {
+        let script = script_for(
+            r#"context: "ct",
+               assert_contains: [("index.html", "<div id=\"root\">"), ("data.txt", "hello")]"#,
+        );
+        assert_eq!(script.matches("ASSERT_CONTAINS").count(), 2, "{script}");
+        assert!(
+            script.contains("LET $assert_body_0: STRING = READ \"{{ $DIST_DIR }}/index.html\""),
+            "{script}"
+        );
+        assert!(
+            script.contains("LET $assert_body_1: STRING = READ \"{{ $DIST_DIR }}/data.txt\""),
+            "{script}"
+        );
+        assert!(
+            script.contains("ASSERT_CONTAINS $assert_body_1 \"hello\""),
+            "{script}"
+        );
+
+        // Single-pair form remains accepted.
+        let single = script_for(r#"context: "ct", assert_contains: ("a.txt", "x")"#);
+        assert_eq!(single.matches("ASSERT_CONTAINS").count(), 1, "{single}");
     }
 
     #[test]

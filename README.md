@@ -25,7 +25,7 @@ docker_embed! {
     out_dir: "prebuilt",
     build_args: ["VERSION={{ env:CARGO_PKG_VERSION }}"],
     inherit_env: [CARGO_PKG_VERSION],
-    assert_contains: ("index.html", "<div id=\"root\">"),
+    assert_contains: [("index.html", "<div id=\"root\">"), ("robots.txt", "User-agent")],
 }
 
 // Keys are `<context>/<dest>/…` paths inside the binary.
@@ -75,7 +75,7 @@ order; duplicates and unknown fields are compile errors.
 | `build_args` | `[]` | `--build-arg` values, in order; `{{ env:NAME }}` templates expand |
 | `docker_args` | `[]` | Verbatim extra `docker build` argv (escape hatch: `--pull`, `--network=none`, `--secret …`) |
 | `inherit_env` | `[CARGO_PKG_NAME]` always first | Host env vars OxDock inherits for `{{ env:NAME }}` templates; deduplicated |
-| `assert_contains` | none | `(file, needle)` — fail the compile unless `<dest>/<file>` contains `needle` |
+| `assert_contains` | none | `(file, needle)` or list of pairs `[("a", "x"), ("b", "y")]` — fail the compile unless each `<dest>/<file>` contains its `needle` |
 
 Paths are manifest-relative, forward-slash only, and may not contain
 `..` segments. `dest` must be one segment. Validation failures are
@@ -148,10 +148,11 @@ Consequences worth knowing:
 - **Serving** — `docker-embed` embeds bytes and hands you
   `get`/`iter` (each asset carries its OxDock SHA-256 metadata).
   For the common case, the extracted `docker-embed-tiny-http-service`
-  crate in this workspace (`services/tiny-http-service/`) provides a tiny std-only
-  server over that accessor — content types, ETag revalidation,
-  immutable hashed-asset caching, SPA fallback — with no
-  dependencies. Anything beyond that remains your server's job.
+  crate in this workspace (`services/tiny-http-service/`) provides
+  a tiny HTTP service over that accessor, powered by axum
+  underneath — content types, ETag revalidation, immutable
+  hashed-asset caching, SPA fallback — behind a synchronous
+  `serve` API. Anything beyond that remains your server's job.
 
 ## Examples
 
@@ -159,11 +160,10 @@ Both examples are workspace members but **not** default members
 (building either runs `docker build`), so run them by package name:
 
 ```sh
-# Barebones Vite + React app, served by a tiny std-only web server
+# Barebones Vite + React app, served by docker-embed-tiny-http-service
 # in the binary (the "show it working" demo):
 cargo run -p docker-embed-vite-react-example
 cargo run -p docker-embed-vite-react-example -- --port 8080
-cargo run -p docker-embed-vite-react-example -- --list
 
 # Minimal scratch-Dockerfile fixture (also the e2e test fixture):
 cargo run -p docker-embed-minimal-example
