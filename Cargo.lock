@@ -319,6 +319,7 @@ dependencies = [
 name = "docker-embed-macros"
 version = "0.1.0-alpha"
 dependencies = [
+ "indoc",
  "proc-macro2",
  "quote",
  "syn 2.0.119",

@@ -2,18 +2,14 @@
 //!
 //! The macro parses a small, fixed-shape parameter set, validates it,
 //! and generates a single `::docker_embed::oxdock_embed!` invocation
-//! whose `script:` is a *string literal* containing the whole OxDock
-//! DSL program.
-//!
-//! Why a literal script instead of forwarding braced DSL tokens?
-//! OxDock rebuilds DSL text from braced token streams using source
-//! spans (`script_from_braced_tokens`), which is exactly right when a
-//! human writes the script in their own file — but a wrapper macro's
-//! synthesized tokens carry definition-site spans and fuse
-//! unpredictably. A literal script sidesteps the token walker: OxDock
-//! parses plain text, so generated paths such as
-//! `my-container/{{ $DEST_SEGMENT }}` reach the fingerprint walker
-//! verbatim, including multi-segment and hyphenated context paths.
+//! whose `script:` is a string literal containing the whole OxDock
+//! DSL program (`generate_script`: one `indoc` template, with user
+//! values substituted). A literal script is deliberate: OxDock
+//! parses it as plain text, so paths such as
+//! `my-container/{{ $DEST_SEGMENT }}` reach its fingerprint walker
+//! verbatim. The braced-token form would go through OxDock's
+//! span-based token walker, which needs real source line spans to
+//! split statements — synthesized tokens don't have them.
 //!
 //! The generated script is the extracted core of the
 //! `rust-docker-inject-example` pipeline:
@@ -62,11 +58,10 @@ fn expand(input: MacroInput) -> TokenStream2 {
 
 fn expand_inner(input: &MacroInput) -> syn::Result<TokenStream2> {
     let norm = Normalized::validate(input)?;
-    let script = generate_script(&norm);
     let name = &input.name;
-    let name_span = name.span();
     let out_dir = LitStr::new(&norm.out_dir, input.out_dir_span());
-    let script_lit = LitStr::new(&script, name_span);
+    let script = generate_script(&norm);
+    let script_lit = LitStr::new(&script, name.span());
     // Absolute path through the facade crate: consumers depend only on
     // `docker-embed`, which re-exports `oxdock_embed!`.
     Ok(quote! {
@@ -643,55 +638,15 @@ fn escape_dsl_string(value: &str) -> String {
 }
 
 fn generate_script(norm: &Normalized) -> String {
-    let mut s = String::new();
-    s.push_str(&format!("INHERIT_ENV [{}]\n", norm.inherit_env.join(", ")));
-    s.push_str("IMPORT [STD]\n\n");
-    s.push_str(&format!(
-        "CONST $CONTEXT_DIR: STRING = \"{}\"\n",
-        escape_dsl_string(&norm.context)
-    ));
-    s.push_str(&format!(
-        "CONST $DEST_SEGMENT: STRING = \"{}\"\n",
-        escape_dsl_string(&norm.dest)
-    ));
-    s.push_str("CONST $DIST_DIR: STRING = PATH_JOIN($CONTEXT_DIR, $DEST_SEGMENT)\n");
-    s.push_str(&format!(
-        "CONST $DOCKERFILE_PATH: STRING = PATH_JOIN($CONTEXT_DIR, \"{}\")\n",
-        escape_dsl_string(&norm.dockerfile)
-    ));
-    s.push_str("CONST $MARKER_FILE: STRING = \"");
-    s.push_str(MARKER_FILE);
-    s.push_str("\"\n\n");
-
-    s.push_str("WORKSPACE SYSTEM\n");
-    s.push_str("LET $has_docker: BOOL = IS_EXEC(\"docker\")\n");
-    s.push_str("IF !$has_docker {\n");
-    s.push_str("    FAIL \"docker not found on PATH: install Docker Desktop or Docker Engine (and start it), then rebuild\"\n");
-    s.push_str("}\n\n");
-
-    // Persistent export directory in the real checkout: the Docker
-    // build writes here, and only this tree is copied into the
-    // snapshot below. Deletion is sentinel-gated (see crate docs).
-    s.push_str("WORKSPACE LOCAL\n");
     // Workspace-member crates: OxDock resolves LOCAL against the
     // git/workspace root, so descend into this crate's directory
     // first. The snapshot COPY below keeps manifest-relative paths,
     // which is what the fingerprint walker resolves against.
-    if let Some(prefix) = &norm.local_workdir {
-        s.push_str(&format!("WORKDIR \"{}\"\n", escape_dsl_string(prefix)));
-    }
-    s.push_str("LET $has_dist: BOOL = IS_DIR($DIST_DIR)\n");
-    s.push_str("IF $has_dist {\n");
-    s.push_str("    LET $has_marker: BOOL = IS_FILE(PATH_JOIN($DIST_DIR, $MARKER_FILE))\n");
-    s.push_str("    IF !$has_marker {\n");
-    s.push_str("        FAIL \"refusing to delete {{ $DIST_DIR }} before the docker build: it has no .docker-embed-export marker, so docker-embed did not produce it. Delete it manually if that is intended, then rebuild\"\n");
-    s.push_str("    }\n");
-    s.push_str("    REMOVE --recursive {{ $DIST_DIR }}\n");
-    s.push_str("}\n\n");
+    let workdir = match &norm.local_workdir {
+        Some(prefix) => format!("WORKDIR \"{}\"\n", escape_dsl_string(prefix)),
+        None => String::new(),
+    };
 
-    // Build in Docker; BuildKit exports the target stage's filesystem
-    // (the Dockerfile's final stage by default) into the dest dir.
-    // No container is left running.
     let mut argv: Vec<String> = vec![
         "\"docker\"".to_string(),
         "\"build\"".to_string(),
@@ -718,19 +673,12 @@ fn generate_script(norm: &Normalized) -> String {
     argv.push("\"-f\"".to_string());
     argv.push("\"{{ $DOCKERFILE_PATH }}\"".to_string());
     argv.push("\"{{ $CONTEXT_DIR }}\"".to_string());
-
-    s.push_str("RUN [\n");
+    let mut run_block = String::from("RUN [\n");
     for (i, element) in argv.iter().enumerate() {
         let comma = if i + 1 < argv.len() { "," } else { "" };
-        s.push_str(&format!("    {element}{comma}\n"));
+        run_block.push_str(&format!("    {element}{comma}\n"));
     }
-    s.push_str("]\n\n");
-
-    s.push_str(
-        "WRITE {{ $DIST_DIR }}/{{ $MARKER_FILE }} \
-         \"generated by docker-embed after a successful docker build; \
-         safe to delete (rebuild regenerates it)\"\n\n",
-    );
+    run_block.push_str("]\n");
 
     // Only the artifact tree enters the snapshot. The COPY source is
     // templated on the dest segment on purpose: OxDock's fingerprint
@@ -739,8 +687,7 @@ fn generate_script(norm: &Normalized) -> String {
     // — a plain `<context>/<dest>` source would track only the
     // previous build's outputs (circular), and a bare `RUN docker`
     // is opaque to the fingerprint.
-    s.push_str("WORKSPACE SNAPSHOT\n");
-    match &norm.local_workdir {
+    let copy_block = match &norm.local_workdir {
         Some(prefix) => {
             // `COPY --from-workspace LOCAL` resolves its source from
             // the LOCAL root (git/workspace root), ignoring the
@@ -749,39 +696,77 @@ fn generate_script(norm: &Normalized) -> String {
             // sources against the *manifest* directory, where the
             // prefixed path does not exist and would hash as a
             // constant missing marker (edits would never invalidate).
-            // The guarded-off copy below is never executed; it exists
+            // The guarded-off copy is never executed; it exists
             // purely so the walker tracks the manifest-relative
             // context tree. The real copy after it does the work.
-            s.push_str(&format!(
-                "[bool:false] COPY --from-workspace LOCAL {}/{{{{ $DEST_SEGMENT }}}} {{{{ $DIST_DIR }}}}\n",
-                norm.context
-            ));
-            s.push_str(&format!(
-                "COPY --from-workspace LOCAL {}/{}/{{{{ $DEST_SEGMENT }}}} {{{{ $DIST_DIR }}}}\n",
-                prefix, norm.context
-            ));
+            format!(
+                "[bool:false] COPY --from-workspace LOCAL {}/{{{{ $DEST_SEGMENT }}}} {{{{ $DIST_DIR }}}}\n\
+                 COPY --from-workspace LOCAL {}/{}/{{{{ $DEST_SEGMENT }}}} {{{{ $DIST_DIR }}}}\n",
+                norm.context, prefix, norm.context
+            )
         }
-        None => {
-            s.push_str(&format!(
-                "COPY --from-workspace LOCAL {}/{{{{ $DEST_SEGMENT }}}} {{{{ $DIST_DIR }}}}\n",
-                norm.context
-            ));
+        None => format!(
+            "COPY --from-workspace LOCAL {}/{{{{ $DEST_SEGMENT }}}} {{{{ $DIST_DIR }}}}\n",
+            norm.context
+        ),
+    };
+
+    let asserts: String = norm
+        .assert_contains
+        .iter()
+        .enumerate()
+        .map(|(i, (file, needle))| {
+            format!(
+                "\nLET $assert_body_{i}: STRING = READ \"{{{{ $DIST_DIR }}}}/{}\"\n\
+                 ASSERT_CONTAINS $assert_body_{i} \"{}\"\n",
+                escape_dsl_string(file),
+                escape_dsl_string(needle)
+            )
+        })
+        .collect();
+
+    indoc::indoc! {r##"
+        INHERIT_ENV [__INHERIT_ENV__]
+        IMPORT [STD]
+
+        CONST $CONTEXT_DIR: STRING = "__CONTEXT__"
+        CONST $DEST_SEGMENT: STRING = "__DEST__"
+        CONST $DIST_DIR: STRING = PATH_JOIN($CONTEXT_DIR, $DEST_SEGMENT)
+        CONST $DOCKERFILE_PATH: STRING = PATH_JOIN($CONTEXT_DIR, "__DOCKERFILE__")
+        CONST $MARKER_FILE: STRING = "__MARKER__"
+
+        WORKSPACE SYSTEM
+        LET $has_docker: BOOL = IS_EXEC("docker")
+        IF !$has_docker {
+            FAIL "docker not found on PATH: install Docker Desktop or Docker Engine (and start it), then rebuild"
         }
-    }
-    s.push_str("REMOVE {{ $DIST_DIR }}/{{ $MARKER_FILE }}\n");
 
-    for (i, (file, needle)) in norm.assert_contains.iter().enumerate() {
-        s.push_str(&format!(
-            "\nLET $assert_body_{i}: STRING = READ \"{{{{ $DIST_DIR }}}}/{}\"\n",
-            escape_dsl_string(file)
-        ));
-        s.push_str(&format!(
-            "ASSERT_CONTAINS $assert_body_{i} \"{}\"\n",
-            escape_dsl_string(needle)
-        ));
-    }
+        WORKSPACE LOCAL
+        __WORKDIR__LET $has_dist: BOOL = IS_DIR($DIST_DIR)
+        IF $has_dist {
+            LET $has_marker: BOOL = IS_FILE(PATH_JOIN($DIST_DIR, $MARKER_FILE))
+            IF !$has_marker {
+                FAIL "refusing to delete {{ $DIST_DIR }} before the docker build: it has no .docker-embed-export marker, so docker-embed did not produce it. Delete it manually if that is intended, then rebuild"
+            }
+            REMOVE --recursive {{ $DIST_DIR }}
+        }
 
-    s
+        __RUN_BLOCK__
+        WRITE {{ $DIST_DIR }}/{{ $MARKER_FILE }} "generated by docker-embed after a successful docker build; safe to delete (rebuild regenerates it)"
+
+        WORKSPACE SNAPSHOT
+        __COPY_BLOCK__REMOVE {{ $DIST_DIR }}/{{ $MARKER_FILE }}
+        __ASSERTS__
+        "##}
+    .replace("__INHERIT_ENV__", &norm.inherit_env.join(", "))
+    .replace("__CONTEXT__", &escape_dsl_string(&norm.context))
+    .replace("__DEST__", &escape_dsl_string(&norm.dest))
+    .replace("__DOCKERFILE__", &escape_dsl_string(&norm.dockerfile))
+    .replace("__MARKER__", MARKER_FILE)
+    .replace("__WORKDIR__", &workdir)
+    .replace("__RUN_BLOCK__", &run_block)
+    .replace("__COPY_BLOCK__", &copy_block)
+    .replace("__ASSERTS__", &asserts)
 }
 
 #[cfg(test)]
@@ -798,53 +783,62 @@ mod tests {
         generate_script(&norm)
     }
 
+    /// Whitespace-insensitive contains: token-stream rendering puts
+    /// spaces between every token, DSL text does not.
+    fn has(haystack: &str, needle: &str) -> bool {
+        let flat = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+        flat(haystack).contains(&flat(needle))
+    }
+
     #[test]
     fn defaults_generate_example_shaped_script() {
         let script = script_for(r#"context: "container""#);
-        assert!(script.contains("INHERIT_ENV [CARGO_PKG_NAME]"), "{script}");
+        assert!(has(&script, "INHERIT_ENV [CARGO_PKG_NAME]"), "{script}");
         assert!(
-            script.contains("CONST $CONTEXT_DIR: STRING = \"container\""),
+            has(&script, "CONST $CONTEXT_DIR: STRING = \"container\""),
             "{script}"
         );
         assert!(
-            script.contains("CONST $DEST_SEGMENT: STRING = \"dist\""),
+            has(&script, "CONST $DEST_SEGMENT: STRING = \"dist\""),
             "{script}"
         );
         assert!(
-            script.contains("PATH_JOIN($CONTEXT_DIR, \"Dockerfile\")"),
+            has(&script, "PATH_JOIN($CONTEXT_DIR, \"Dockerfile\")"),
             "{script}"
         );
-        assert!(script.contains("IS_EXEC(\"docker\")"), "{script}");
+        assert!(has(&script, "IS_EXEC(\"docker\")"), "{script}");
         assert!(
-            script.contains("\"type=local,dest={{ $DIST_DIR }}\""),
+            has(&script, "\"type=local,dest={{ $DIST_DIR }}\""),
             "{script}"
         );
         assert!(
-            script.contains("\"{{ env:CARGO_PKG_NAME }}-docker-embed-assets\""),
+            has(&script, "\"{{ env:CARGO_PKG_NAME }}-docker-embed-assets\""),
             "{script}"
         );
         // Literal-head COPY source: bare multi-token path, templated segment.
         assert!(
-            script.contains(
+            has(
+                &script,
                 "COPY --from-workspace LOCAL container/{{ $DEST_SEGMENT }} {{ $DIST_DIR }}"
             ),
             "{script}"
         );
-        assert!(script.contains(".docker-embed-export"), "{script}");
-        assert!(!script.contains("ASSERT_CONTAINS"), "{script}");
+        assert!(has(&script, ".docker-embed-export"), "{script}");
+        assert!(!has(&script, "ASSERT_CONTAINS"), "{script}");
     }
 
     #[test]
     fn multi_segment_hyphenated_context_stays_bare_in_copy_source() {
         let script = script_for(r#"name: SiteAssets, context: "crates/my-app/docker""#);
         assert!(
-            script.contains(
+            has(
+                &script,
                 "COPY --from-workspace LOCAL crates/my-app/docker/{{ $DEST_SEGMENT }} {{ $DIST_DIR }}"
             ),
             "{script}"
         );
-        assert!(script.contains("\"crates/my-app/docker\""), "{script}");
-        assert!(script.contains("-docker-embed-siteassets\""), "{script}");
+        assert!(has(&script, "\"crates/my-app/docker\""), "{script}");
+        assert!(has(&script, "-docker-embed-siteassets\""), "{script}");
     }
 
     #[test]
@@ -863,32 +857,35 @@ mod tests {
         );
         // CARGO_PKG_NAME is always first and deduplicated.
         assert!(
-            script.contains("INHERIT_ENV [CARGO_PKG_NAME, CARGO_PKG_VERSION]"),
+            has(&script, "INHERIT_ENV [CARGO_PKG_NAME, CARGO_PKG_VERSION]"),
             "{script}"
         );
         assert!(
-            script.contains("PATH_JOIN($CONTEXT_DIR, \"Dockerfile.dev\")"),
+            has(&script, "PATH_JOIN($CONTEXT_DIR, \"Dockerfile.dev\")"),
             "{script}"
         );
         assert!(
-            script.contains("CONST $DEST_SEGMENT: STRING = \"out\""),
+            has(&script, "CONST $DEST_SEGMENT: STRING = \"out\""),
             "{script}"
         );
-        assert!(script.contains("\"--platform\""), "{script}");
-        assert!(script.contains("\"linux/amd64\""), "{script}");
-        assert!(script.contains("\"--target\""), "{script}");
-        assert!(script.contains("\"export\""), "{script}");
+        assert!(has(&script, "\"--platform\""), "{script}");
+        assert!(has(&script, "\"linux/amd64\""), "{script}");
+        assert!(has(&script, "\"--target\""), "{script}");
+        assert!(has(&script, "\"export\""), "{script}");
         assert!(
-            script.contains("\"VERSION={{ env:CARGO_PKG_VERSION }}\""),
+            has(&script, "\"VERSION={{ env:CARGO_PKG_VERSION }}\""),
             "{script}"
         );
-        assert!(script.contains("\"--pull\""), "{script}");
+        assert!(has(&script, "\"--pull\""), "{script}");
         assert!(
-            script.contains("READ \"{{ $DIST_DIR }}/index.html\""),
+            has(&script, "READ \"{{ $DIST_DIR }}/index.html\""),
             "{script}"
         );
         assert!(
-            script.contains("ASSERT_CONTAINS $assert_body_0 \"<div id=\\\"root\\\">\""),
+            has(
+                &script,
+                "ASSERT_CONTAINS $assert_body_0 \"<div id=\\\"root\\\">\""
+            ),
             "{script}"
         );
     }
@@ -897,7 +894,6 @@ mod tests {
     fn dsl_string_escaping() {
         assert_eq!(escape_dsl_string("plain"), "plain");
         assert_eq!(escape_dsl_string("a\"b\\c\nd"), "a\\\"b\\\\c\\nd");
-        // Templates survive for OxDock expansion.
         assert_eq!(escape_dsl_string("{{ env:FOO }}-x"), "{{ env:FOO }}-x");
     }
 
@@ -983,12 +979,15 @@ mod tests {
         // the fingerprint walker; the real copy carries the prefix
         // because --from-workspace resolves from the LOCAL root.
         assert!(
-            script
-                .contains("[bool:false] COPY --from-workspace LOCAL container/{{ $DEST_SEGMENT }}"),
+            has(
+                &script,
+                "[bool:false] COPY --from-workspace LOCAL container/{{ $DEST_SEGMENT }}"
+            ),
             "{script}"
         );
         assert!(
-            script.contains(
+            has(
+                &script,
                 "COPY --from-workspace LOCAL examples/vite-react/container/{{ $DEST_SEGMENT }}"
             ),
             "{script}"
@@ -1003,15 +1002,21 @@ mod tests {
         );
         assert_eq!(script.matches("ASSERT_CONTAINS").count(), 2, "{script}");
         assert!(
-            script.contains("LET $assert_body_0: STRING = READ \"{{ $DIST_DIR }}/index.html\""),
+            has(
+                &script,
+                "LET $assert_body_0: STRING = READ \"{{ $DIST_DIR }}/index.html\""
+            ),
             "{script}"
         );
         assert!(
-            script.contains("LET $assert_body_1: STRING = READ \"{{ $DIST_DIR }}/data.txt\""),
+            has(
+                &script,
+                "LET $assert_body_1: STRING = READ \"{{ $DIST_DIR }}/data.txt\""
+            ),
             "{script}"
         );
         assert!(
-            script.contains("ASSERT_CONTAINS $assert_body_1 \"hello\""),
+            has(&script, "ASSERT_CONTAINS $assert_body_1 \"hello\""),
             "{script}"
         );
 
@@ -1023,6 +1028,6 @@ mod tests {
     #[test]
     fn defaults_name_to_assets() {
         let script = script_for(r#"context: "container""#);
-        assert!(script.contains("-docker-embed-assets\""), "{script}");
+        assert!(has(&script, "-docker-embed-assets\""), "{script}");
     }
 }
