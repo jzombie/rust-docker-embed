@@ -1,3 +1,0 @@
-[workspace]
-members = ["chat-service-definition", "chat/container/wasm-client"]
-resolver = "2"

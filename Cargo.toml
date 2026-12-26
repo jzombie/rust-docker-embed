@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "macros", "services/tiny-http-service", "services/vite-dev-service", "services/muxio-ws-service", "examples/minimal", "examples/vite-react", "examples/chat/chat", "examples/chat/chat-service-definition", "examples/chat/chat/container/wasm-client"]
+members = [".", "macros", "services/tiny-http-service", "services/vite-dev-service", "services/muxio-ws-service", "examples/minimal", "examples/vite-react", "examples/chat", "examples/chat/chat-service-definition", "examples/chat/container/wasm-client"]
 default-members = [".", "macros", "services/tiny-http-service", "services/vite-dev-service", "services/muxio-ws-service"]
 resolver = "2"
 

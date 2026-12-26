@@ -21,10 +21,11 @@ pub(crate) fn start_dev_server(opts: &Opts) -> Result<Option<ViteDevServer>, Str
         opts.port,
         opts.dev_port,
     );
-    // The sibling contract crate sits outside the context; the
-    // WASM stage reads it as the `rust` build context, resolved
-    // relative to this manifest (the parent directory here).
-    config.build_context = Some(("rust", Path::new("..")));
+    // The contract crate sits outside the Docker context but
+    // inside this package's directory; the WASM stage reads the
+    // package directory as the `rust` build context, resolved
+    // relative to this manifest.
+    config.build_context = Some(("rust", Path::new(".")));
     // Generated WASM glue lives in the image at /wasm; copy it
     // into a tmpfs at src/wasm (the bind-mounted host tree has
     // no generated files, and tmpfs refreshes on every start).

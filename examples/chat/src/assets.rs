@@ -7,11 +7,11 @@
 docker_embed::docker_embed! {
     name: SiteAssets,
     context: "container",
-    // The sibling contract crate (../chat-service-definition)
-    // sits outside the context; supply its parent directory as
-    // the additional build context the WASM stage's
+    // The sibling contract crate (./chat-service-definition)
+    // sits outside the context; supply this package's directory
+    // as the additional build context the WASM stage's
     // `COPY --from=rust` reads.
-    docker_args: ["--build-context", "rust=.."],
+    docker_args: ["--build-context", "rust=."],
     assert_contains: ("index.html", "<div id=\"root\">"),
 }
 

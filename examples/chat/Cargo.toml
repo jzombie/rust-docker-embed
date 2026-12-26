@@ -13,7 +13,7 @@ docker-embed.workspace = true
 docker-embed-tiny-http-service = { workspace = true, features = ["proxy"] }
 docker-embed-vite-dev-service.workspace = true
 docker-embed-muxio-ws-service.workspace = true
-docker-embed-chat-example-service-definition = { path = "../chat-service-definition", version = "0.1.0" }
+docker-embed-chat-example-service-definition = { path = "chat-service-definition", version = "0.1.0" }
 muxio-rpc-service-endpoint = "=0.17.5-alpha"
 open = "5"
 tokio = { version = "1", features = ["rt-multi-thread", "sync"] }

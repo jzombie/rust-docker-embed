@@ -4,7 +4,7 @@
 # Muxio client (`tsc -b && vite build` runs in the build stage below,
 # so type errors fail the image build -- and therefore the Rust
 # compile). The final `export` stage exists only so the
-# `docker_embed!` macro in src/main.rs can pull the build product
+# `docker_embed!` macro in src/assets.rs can pull the build product
 # straight out of the image build with
 # `docker build --output type=local,dest=.docker-embed/dist`.
 #
@@ -18,7 +18,7 @@
 # the WASM stage as the additional build context `rust`
 # (`COPY --from=rust` below), supplied by `docker_embed!` via
 # `docker_args` (release) and by the debug-mode `docker build` in
-# src/main.rs; the WASM is compiled here, inside this
+# src/dev.rs; the WASM is compiled here, inside this
 # stage, from those local sources. The workspace root manifest
 # is `workspace.toml`, copied into place below.
 
@@ -38,7 +38,7 @@ RUN apt-get update \
 
 WORKDIR /src
 COPY --from=rust chat-service-definition ./chat-service-definition
-COPY wasm-client ./chat/container/wasm-client
+COPY wasm-client ./container/wasm-client
 COPY workspace.toml ./Cargo.toml
 
 RUN cargo build --release --target wasm32-unknown-unknown -p docker-embed-chat-wasm-client \
@@ -67,7 +67,7 @@ RUN npm run build
 
 # --- Stage 3: export --------------------------------------------------
 # `docker build --output type=local,dest=.docker-embed/dist` (used
-# by the docker_embed! macro in src/main.rs) copies this stage's
+# by the docker_embed! macro in src/assets.rs) copies this stage's
 # filesystem -- the Vite dist/ output and nothing else -- to the
 # host dest directory.
 FROM scratch AS export
