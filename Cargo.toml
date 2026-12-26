@@ -8,10 +8,10 @@ version = "0.1.0-alpha"
 edition = "2024"
 
 [workspace.dependencies]
-docker-embed = { path = "." }
-docker-embed-macros = { path = "docker-embed-macros" }
-docker-embed-service-traits = { path = "services/service-traits" }
-docker-embed-tiny-http-service = { path = "services/tiny-http-service" }
+docker-embed = { path = ".", version = "0.1.0-alpha" }
+docker-embed-macros = { path = "docker-embed-macros", version = "0.1.0-alpha" }
+docker-embed-service-traits = { path = "services/service-traits", version = "0.1.0-alpha" }
+docker-embed-tiny-http-service = { path = "services/tiny-http-service", version = "0.1.0-alpha" }
 oxdock = { version = "0.58.0-alpha", default-features = false }
 proc-macro2 = "1"
 quote = "1"
