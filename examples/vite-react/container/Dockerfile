@@ -3,7 +3,7 @@
 # Barebones generic container: Node builds the Vite/React app, and
 # the final stage is a pure scratch export stage whose filesystem is
 # exactly Vite's dist/ tree, the tree docker-embed embeds via
-# `docker build --output type=local,dest=container/dist`.
+# `docker build --output type=local,dest=.docker-embed/dist`.
 FROM node:22-alpine AS build
 WORKDIR /app
 

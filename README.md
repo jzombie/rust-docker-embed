@@ -67,13 +67,13 @@ order; duplicates and unknown fields are compile errors.
 | `context` | (required) | Manifest-relative Docker build context directory |
 | `out_dir` | `"prebuilt"` | OxDock staging directory, manifest-relative |
 | `dockerfile` | `"Dockerfile"` | Path relative to `context` |
-| `dest` | `"dist"` | Single-segment export dir under `context`; Docker writes `<context>/<dest>/` on the host, assets are keyed `<dest>/…` in the binary |
-| `tag` | `{{ env:CARGO_PKG_NAME }}-docker-embed-<name>` | Image tag for the build |
+| `dest` | `"dist"` | Single-segment export dir; Docker writes `.docker-embed/<dest>/` at the crate root (outside `context`), assets are keyed `<dest>/…` in the binary |
+| `tag` | `<package>-docker-embed-<name>` | Image tag for the build (package name baked in at expansion) |
 | `target` | Dockerfile's last stage | `docker build --target` |
 | `platform` | host default | `docker build --platform` |
 | `build_args` | `[]` | `--build-arg` values, in order; `{{ env:NAME }}` templates expand |
 | `docker_args` | `[]` | Verbatim extra `docker build` argv (escape hatch: `--pull`, `--network=none`, `--secret …`) |
-| `inherit_env` | `[CARGO_PKG_NAME]` always first | Host env vars OxDock inherits for `{{ env:NAME }}` templates; deduplicated |
+| `inherit_env` | `[]` | Host env vars OxDock inherits for `{{ env:NAME }}` templates; deduplicated, in listed order |
 | `assert_contains` | none | `(file, needle)` or list of pairs `[("a", "x"), ("b", "y")]`; fail the compile unless each `<dest>/<file>` contains its `needle` |
 
 Paths are manifest-relative, forward-slash only, and may not contain
@@ -91,7 +91,7 @@ The generated OxDock script:
    the `.docker-embed-export` sentinel marker written after every
    successful build. A `dest` that points at a real source directory
    refuses to be deleted instead of `rm -rf`-ing your sources.
-3. Runs `docker build --output type=local,dest=<context>/<dest>`
+3. Runs `docker build --output type=local,dest=.docker-embed/<dest>`
    against the real checkout. No `docker run`/`cp`, nothing left
    running.
 4. Copies only the artifact tree into the OxDock snapshot under
@@ -114,18 +114,15 @@ OXDOCK_EMBED_FORCE_REBUILD=1 cargo build
 
 Consequences worth knowing:
 
-- **`dest` lives inside `context`:** that's what makes the literal
-  head work. Add it to your `.dockerignore` (it's a build output,
-  never an input) and to `.gitignore`.
+- **Export lives outside the context:** Docker writes
+  `.docker-embed/<dest>/` at the crate root, never inside
+  `context`, so the context tree the fingerprint tracks is pure
+  inputs. Gitignore `.docker-embed/` (build output; regenerates
+  on every rebuild).
 - **Host-side build clutter churns the fingerprint.** A host
   `node_modules/` or `target/` inside the context changes the tree
   hash on every build; keep those out of the context (Docker-only
   toolchains do this naturally).
-- **One settling rebuild:** the fingerprint is computed *before* the
-  script runs, over a tree whose `dest/` still holds the previous
-  export. After the first-ever build (or any build that changes
-  `dest/` contents), the next build rebuilds once more, then goes
-  cache-clean. This is inherited from the example pipeline's design.
 - **`build.rs` watch matters:** without `docker_embed::watch(...)`,
   Cargo calls the crate "fresh" after frontend-only edits and never
   re-expands the macro.
@@ -133,7 +130,9 @@ Consequences worth knowing:
   downstream builds from the registry need the staged `prebuilt/`
   tree (with its `.oxdock_hash`) vendored in your package; that
   is the standard OxDock publishing story. Binary/application crates can
-  simply gitignore `prebuilt/` and `dest/` and regenerate locally.
+  simply gitignore `prebuilt/` and `.docker-embed/` and regenerate
+  locally; publishable crates can instead force-include `prebuilt/`
+  in the package via `include` patterns in their manifest.
 
 ## Deliberate non-goals
 

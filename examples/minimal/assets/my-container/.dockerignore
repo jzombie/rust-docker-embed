@@ -1,5 +1,3 @@
-# The persistent export directory docker-embed builds into. It is a
-# build output, never a build input, so keep it out of the context
-# Docker sends to the daemon. (OxDock's fingerprint still walks the
-# host tree. This only trims the Docker context.)
-dist/
+# The export directory lives at `.docker-embed/` in the crate
+# root, outside this context, so no build output ever needs
+# exclusion here. Kept as documentation of that layout.
