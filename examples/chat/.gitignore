@@ -1,5 +1,4 @@
 /.docker-embed
-/prebuilt
 /container/frontend/node_modules
 /container/frontend/dist
 /container/frontend/src/wasm

@@ -183,12 +183,15 @@ Consequences worth knowing:
   `.oxdock_hash`) in its package. Downstream builds then validate
   the fingerprint and embed the staged files without running Docker.
   To ship it, build your crate first so `prebuilt/` exists on disk,
-  then either commit `prebuilt/` to version control or force-include
-  it via `include` patterns in your `Cargo.toml` (the vite example
-  here does the latter while gitignoring `prebuilt/` locally).
-  Publishing from a fresh clone that has never built would package
-  nothing for those patterns and fail verification. Crates that are
-  never published can simply gitignore `prebuilt/` and
+  then commit `prebuilt/` to version control (the examples here
+  do, and force-include it via `include` patterns as well).
+  Committing is required for a plain `cargo publish` with default
+  settings: Cargo refuses to package shipped files that are not
+  committed (unless `--allow-dirty` is passed), and a fresh clone
+  would not contain a gitignored `prebuilt/` at all. Commit
+  rebuilds in their own commit, separate from source changes, so
+  generated blobs never bury source diffs in review. Crates that
+  are never published can simply gitignore `prebuilt/` and
   `.docker-embed/` and regenerate them locally.
 
 ## What this crate deliberately does not do
