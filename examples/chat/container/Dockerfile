@@ -19,8 +19,9 @@
 # below), supplied by `docker_embed!` via `docker_args`
 # (release) and by the debug-mode `docker build` in src/dev.rs;
 # the WASM is compiled here, inside this stage, from those local
-# sources. The workspace root manifest is `workspace.toml`,
-# copied into place below.
+# sources, as members of the real workspace manifest copied in
+# below, trimmed in-image to just the crates this stage needs
+# (no synthesized root manifest to mirror).
 
 # --- Stage 1: build the Muxio WASM client with wasm-bindgen ----------
 FROM rust:1-slim-bookworm AS wasm-build
@@ -37,12 +38,20 @@ RUN apt-get update \
       | tar -xz -C /usr/local/bin --strip-components=1 --wildcards '*/wasm-bindgen'
 
 WORKDIR /src
-COPY --from=rust examples/chat/chat-service-definition ./chat-service-definition
+COPY --from=rust Cargo.toml ./Cargo.toml
+COPY --from=rust src ./src
+COPY --from=rust macros ./macros
 COPY --from=rust extras ./extras
-COPY wasm-client ./container/wasm-client
-COPY workspace.toml ./Cargo.toml
+COPY --from=rust examples/chat/chat-service-definition ./examples/chat/chat-service-definition
+COPY --from=rust examples/chat/container/wasm-client ./examples/chat/container/wasm-client
 
-RUN cargo build --release --target wasm32-unknown-unknown -p docker-embed-chat-wasm-client \
+# Trim the copied workspace manifest in-image to the crates
+# present (values still come from the real root manifest).
+RUN sed -i \
+      -e 's|^members = .*|members = [".", "macros", "extras", "examples/chat/chat-service-definition", "examples/chat/container/wasm-client"]|' \
+      -e 's|^default-members = .*|default-members = ["extras", "examples/chat/chat-service-definition", "examples/chat/container/wasm-client"]|' \
+      Cargo.toml \
+ && cargo build --release --target wasm32-unknown-unknown -p docker-embed-chat-wasm-client \
  && wasm-bindgen --target web \
       --out-dir /out/wasm \
       target/wasm32-unknown-unknown/release/docker_embed_chat_wasm_client.wasm

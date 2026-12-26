@@ -72,7 +72,6 @@ explains that nothing is embedded), `--dev-port`
 ```
 container/                  Docker build context (the embed fingerprint)
 ├── Dockerfile              wasm-build + node build + scratch export
-├── workspace.toml          synthesized workspace root, copied in-image
 ├── wasm-client/            Rust/WASM Muxio client for the browser
 └── frontend/               Vite + React + TS app: src/rpc.ts glue,
                             src/hooks/ (chat/author/typing), src/components/
