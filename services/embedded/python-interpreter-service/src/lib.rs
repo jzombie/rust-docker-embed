@@ -151,7 +151,10 @@ impl PythonInterpreter {
             TYPE STRINGS = LIST<STRING>;
             TYPE FLAGS = MAP<home: STRING, script: STRING>;
             TYPE PARSED = MAP<flags: FLAGS, positionals?: STRINGS>;
+
+            // Local to our guarded_root at GuardedPath::tempdir()
             WORKSPACE LOCAL;
+
             LET $parsed: PARSED = PARSE_ARGS(ARGV());
             LET $flags: FLAGS = $parsed.flags;
             ENV PYTHONHOME={{ $flags.home }};
