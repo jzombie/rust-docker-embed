@@ -1,16 +1,20 @@
 //! Build any Dockerfile at compile time and embed its exported
 //! artifact tree into your Rust binary.
 //!
-//! [`docker_embed!`](docker_embed) is a thin, parameterized wrapper
-//! around OxDock's `oxdock_embed!`: at `cargo build` time it runs
-//! `docker build --output type=local` against your build context,
-//! copies only the exported tree into OxDock's fingerprinted snapshot
-//! staging (`prebuilt/` by default), and bakes every staged file into
-//! the binary behind a generated `get`/`iter` accessor. OxDock remains
-//! the backend: fingerprinting, caching, staging, and codegen are
-//! all OxDock's; this crate only generates the script and guards the
-//! footguns (stale-export deletion, `dest` shape) that the raw example
-//! pipeline leaves to each user.
+//! [`docker_embed!`](docker_embed) takes the Docker build settings
+//! (context directory, optional target stage, build args) and, at
+//! `cargo build` time: runs `docker build --output type=local`
+//! against your context, copies the exported tree into a staging
+//! directory (`prebuilt/` by default) with a hash of the context
+//! inputs, and generates a `get`/`iter` accessor that embeds every
+//! staged file into the binary as static data.
+//!
+//! The compile-time scripting, hashing, staging, and code generation
+//! are performed by OxDock, a separate library whose small script
+//! DSL runs inside proc macros during compilation. You do not write
+//! OxDock code to use this crate: this macro generates that script
+//! for you, with safety checks (sentinel-gated export cleanup,
+//! `dest` validation). Nothing runs at program runtime.
 //!
 //! # Dockerfile contract
 //!
@@ -44,8 +48,10 @@
 //! }
 //! ```
 //!
-//! Pair it with a one-line `build.rs` so Cargo re-runs the expansion
-//! when non-Rust inputs change:
+//! Pair it with a `build.rs` in your crate root (the directory
+//! containing `Cargo.toml`) so Cargo re-runs the expansion when
+//! non-Rust inputs change. That needs `docker-embed` in
+//! `[build-dependencies]` as well as in `[dependencies]`:
 //!
 //! ```rust,ignore
 //! fn main() {
@@ -67,10 +73,12 @@ use std::path::Path;
 /// Call this from your `build.rs` with your Docker build context so
 /// that editing any file inside it (Dockerfile, frontend sources,
 /// WASM crates, …) re-runs your crate's compilation, and with it the
-/// `docker_embed!` expansion, which then decides via OxDock's own
-/// fingerprint whether Docker actually needs to re-run. Without this,
-/// Cargo reports the crate "fresh" and keeps stale embedded assets,
-/// because container inputs are not rustc inputs.
+/// `docker_embed!` expansion, which then decides, via the stored
+/// fingerprint of the context inputs, whether Docker needs to re-run.
+/// A proc macro cannot emit this directive itself (Cargo honours it
+/// only from build scripts), so this helper exists for contexts that
+/// live outside Rust sources. Without it, Cargo reports the crate
+/// "fresh" and keeps stale embedded assets.
 pub fn watch<P: AsRef<Path>>(path: P) {
     println!("{}", rerun_if_changed_line(path.as_ref()));
 }
