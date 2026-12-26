@@ -22,13 +22,15 @@
 
 use std::{borrow::Cow, io};
 
-use axum::{
+use docker_embed_extras::axum;
+use docker_embed_extras::axum::{
     Router,
     body::Body,
     extract::State,
     http::{HeaderMap, StatusCode, Uri, header},
     response::{IntoResponse, Response},
 };
+use docker_embed_extras::{mime_guess, percent_encoding, tokio};
 
 /// One embedded file, detached from the generated accessor type.
 pub struct Asset {

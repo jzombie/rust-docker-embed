@@ -32,7 +32,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use oxdock::{ExecIo, GuardedPath, oxdock, oxdock_parser, run_steps_with_lazy_snapshot};
+use docker_embed_extras::oxdock::{
+    ExecIo, GuardedPath, oxdock, oxdock_parser, run_steps_with_lazy_snapshot,
+};
 
 /// Default dev port: Vite listens on this inside the container, and
 /// it is the default host port it is published on

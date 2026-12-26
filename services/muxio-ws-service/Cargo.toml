@@ -5,10 +5,4 @@ edition.workspace = true
 description = "Serve a sync Muxio RPC server over an axum WebSocket: channel bridge, per-connection handler registration, and a notification registry"
 
 [dependencies]
-axum = { version = "0.8", features = ["ws"] }
-futures-executor = "0.3"
-futures-util = "0.3"
-muxio-rpc-service-caller = "=0.17.5-alpha"
-muxio-rpc-service-endpoint = "=0.17.5-alpha"
-muxio-sync-rpc-server = "=0.17.5-alpha"
-tokio = { version = "1", features = ["rt", "sync"] }
+docker-embed-extras = { workspace = true, features = ["muxio-ws"] }

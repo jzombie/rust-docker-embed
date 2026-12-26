@@ -19,6 +19,7 @@
 
 use std::path::Path;
 
+use docker_embed_extras::clap;
 use clap::Parser;
 #[cfg(not(debug_assertions))]
 use docker_embed::docker_embed;

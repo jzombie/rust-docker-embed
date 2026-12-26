@@ -10,13 +10,15 @@
 
 use std::sync::Arc;
 
-use axum::{
+use docker_embed_extras::axum;
+use docker_embed_extras::axum::{
     Router,
     extract::{FromRequestParts, State, WebSocketUpgrade, ws::WebSocket},
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use futures_util::{SinkExt, StreamExt};
+use docker_embed_extras::futures_util::{SinkExt, StreamExt};
+use docker_embed_extras::{reqwest, tokio, tokio_tungstenite};
 
 /// Build a fallback router that proxies all traffic to
 /// `http://upstream_host:upstream_port` (and `ws://` for upgrades).
@@ -154,7 +156,7 @@ async fn relay_websocket(
     path_and_query: String,
     protocols: Vec<String>,
 ) {
-    use tokio_tungstenite::tungstenite::{
+    use docker_embed_extras::tokio_tungstenite::tungstenite::{
         Message as UpMessage, client::IntoClientRequest, http::header::SEC_WEBSOCKET_PROTOCOL,
     };
 
@@ -252,8 +254,8 @@ fn is_websocket_upgrade(headers: &HeaderMap) -> bool {
 mod tests {
     use std::time::Duration;
 
-    use axum::routing::get;
-    use tokio_tungstenite::tungstenite::{
+    use docker_embed_extras::axum::routing::get;
+    use docker_embed_extras::tokio_tungstenite::tungstenite::{
         Message as UpMessage, client::IntoClientRequest, http::header::SEC_WEBSOCKET_PROTOCOL,
     };
 

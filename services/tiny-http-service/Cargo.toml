@@ -5,13 +5,7 @@ edition.workspace = true
 description = "Tiny HTTP service for assets embedded by docker-embed, powered by axum (generic over the generated accessor type)"
 
 [features]
-proxy = ["dep:reqwest", "dep:tokio-tungstenite", "dep:futures-util", "axum/ws"]
+proxy = ["docker-embed-extras/proxy"]
 
 [dependencies]
-axum = "0.8"
-mime_guess = "2"
-percent-encoding = "2"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time"] }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"], optional = true }
-tokio-tungstenite = { version = "0.26", optional = true }
-futures-util = { version = "0.3", optional = true }
+docker-embed-extras = { workspace = true, features = ["tiny-http"] }

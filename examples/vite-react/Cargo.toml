@@ -6,8 +6,8 @@ description = "Barebones Vite + React app built in Docker at compile time and se
 include = ["src/**/*", "build.rs", "README.md", "assets/**/*", "container/*", "container/**/*", "prebuilt/*", "prebuilt/**/*"]
 
 [dependencies]
-clap = { version = "4", features = ["derive"] }
 docker-embed.workspace = true
+docker-embed-extras = { workspace = true, features = ["tiny-http", "proxy", "vite-dev", "cli"] }
 docker-embed-tiny-http-service = { workspace = true, features = ["proxy"] }
 docker-embed-vite-dev-service.workspace = true
 

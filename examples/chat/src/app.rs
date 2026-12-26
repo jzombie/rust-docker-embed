@@ -1,4 +1,6 @@
-use axum::{Router, routing::get};
+use docker_embed_extras::axum::{Router, routing::get};
+use docker_embed_extras::clap;
+use docker_embed_extras::open;
 use clap::Parser;
 
 use crate::{

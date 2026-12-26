@@ -2,6 +2,7 @@ use std::collections::VecDeque;
 use std::sync::{Mutex, OnceLock};
 
 use docker_embed_chat_example_service_definition::ChatMessage;
+use docker_embed_extras::chrono;
 
 const MAX_STORED_MESSAGES: usize = 100;
 

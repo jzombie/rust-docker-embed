@@ -6,17 +6,12 @@ description = "Chat app: Vite + React frontend and Rust/WASM Muxio client built 
 include = ["src/**/*", "build.rs", "README.md", "container/*", "container/**/*", "prebuilt/*", "prebuilt/**/*"]
 
 [dependencies]
-axum = { version = "0.8", features = ["ws"] }
-chrono = "0.4"
-clap = { version = "4", features = ["derive"] }
 docker-embed.workspace = true
+docker-embed-extras = { workspace = true, features = ["tiny-http", "proxy", "vite-dev", "muxio-ws", "cli", "chrono", "open"] }
 docker-embed-tiny-http-service = { workspace = true, features = ["proxy"] }
 docker-embed-vite-dev-service.workspace = true
 docker-embed-muxio-ws-service.workspace = true
 docker-embed-chat-example-service-definition = { path = "chat-service-definition", version = "0.1.0" }
-muxio-rpc-service-endpoint = "=0.17.5-alpha"
-open = "5"
-tokio = { version = "1", features = ["rt-multi-thread", "sync"] }
 
 [build-dependencies]
 docker-embed.workspace = true

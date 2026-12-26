@@ -1,3 +1,4 @@
+use docker_embed_extras::clap;
 use clap::Parser;
 
 pub(crate) const DEFAULT_HOST: &str = "127.0.0.1";

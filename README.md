@@ -221,7 +221,21 @@ Consequences worth knowing:
   server in Docker directly; callers proxy to it with
   tiny-http-service's proxy fallback (HMR included), so the same
   binary serves embedded assets in release and live sources in
-  debug.
+  debug. The service crates' third-party dependencies all derive
+  from the `docker-embed-extras` crate (`extras/`), a base crate
+  that re-exports them behind opt-in features (`tiny-http`,
+  `proxy`, `vite-dev`, `muxio-ws`, `cli`, `chrono`, `open`):
+  `::axum`, `::tokio`, `::mime_guess`, and `::percent_encoding`
+  with tiny-http; `::reqwest`, `::tokio_tungstenite`, and
+  `::futures_util` with proxy; `::futures_executor`,
+  `::futures_util`, and the three Muxio crates with muxio-ws;
+  `::oxdock` with vite-dev; and `::clap`, `::chrono`, `::open`
+  under their own features. The services depend on extras for
+  those crates (so tiny-http-service's `proxy` feature is just
+  `docker-embed-extras/proxy`), and consuming binaries take their
+  axum/tokio/clap/etc. types from extras the same way, so no
+  crate but extras declares those dependencies; the core
+  `docker-embed` crate stays free of them.
 
 ## Examples in this repo
 

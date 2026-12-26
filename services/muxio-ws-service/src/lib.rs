@@ -22,11 +22,16 @@ use std::{
     sync::{Arc, Mutex, Weak},
 };
 
-use axum::extract::ws::WebSocket;
-use futures_util::{SinkExt, StreamExt};
-use muxio_rpc_service_caller::prebuffered::RpcCallPrebuffered;
-use muxio_rpc_service_endpoint::{RpcServiceEndpoint, RpcServiceEndpointInterface};
-use muxio_sync_rpc_server::RpcSyncServer;
+use docker_embed_extras::axum;
+use docker_embed_extras::axum::extract::ws::WebSocket;
+use docker_embed_extras::futures_executor;
+use docker_embed_extras::futures_util::{SinkExt, StreamExt};
+use docker_embed_extras::muxio_rpc_service_caller::prebuffered::RpcCallPrebuffered;
+use docker_embed_extras::muxio_rpc_service_endpoint::{
+    RpcServiceEndpoint, RpcServiceEndpointInterface,
+};
+use docker_embed_extras::muxio_sync_rpc_server::RpcSyncServer;
+use docker_embed_extras::tokio;
 
 /// One connection's own server handle, filled in once its server
 /// starts. Handlers capture a clone and pass it as the `exclude`

@@ -1,0 +1,32 @@
+[package]
+name = "docker-embed-extras"
+version.workspace = true
+edition.workspace = true
+description = "Non-core docker-embed dependency base: opt-in re-exports of axum, tokio, futures, reqwest, the Muxio crates, oxdock, mime_guess, percent-encoding, clap, chrono, and open, for the docker-embed service crates and consuming binaries"
+
+[features]
+default = []
+tiny-http = ["dep:axum", "dep:tokio", "dep:mime_guess", "dep:percent-encoding"]
+proxy = ["tiny-http", "dep:reqwest", "dep:tokio-tungstenite", "dep:futures-util"]
+vite-dev = ["dep:oxdock"]
+muxio-ws = ["dep:axum", "dep:tokio", "dep:muxio-rpc-service-endpoint", "dep:muxio-rpc-service-caller", "dep:muxio-sync-rpc-server", "dep:futures-util", "dep:futures-executor"]
+cli = ["dep:clap"]
+chrono = ["dep:chrono"]
+open = ["dep:open"]
+
+[dependencies]
+axum = { version = "0.8", features = ["ws"], optional = true }
+chrono = { version = "0.4", optional = true }
+clap = { version = "4", features = ["derive"], optional = true }
+futures-executor = { version = "0.3", optional = true }
+futures-util = { version = "0.3", optional = true }
+mime_guess = { version = "2", optional = true }
+muxio-rpc-service-caller = { version = "=0.17.5-alpha", optional = true }
+muxio-rpc-service-endpoint = { version = "=0.17.5-alpha", optional = true }
+muxio-sync-rpc-server = { version = "=0.17.5-alpha", optional = true }
+open = { version = "5", optional = true }
+oxdock = { workspace = true, optional = true }
+percent-encoding = { version = "2", optional = true }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"], optional = true }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync"], optional = true }
+tokio-tungstenite = { version = "0.26", optional = true }
