@@ -59,6 +59,10 @@ COPY frontend .
 # frontend imports these from src/wasm/ (see src/rpc.ts); Vite bundles
 # the JS and emits the .wasm as a hashed asset in dist/.
 COPY --from=wasm-build /out/wasm ./src/wasm
+# Pristine copy outside /app for the dev stack, whose bind mount
+# over /app shadows src/wasm; its startup command copies this into
+# place (see docker-compose.dev.yml).
+COPY --from=wasm-build /out/wasm /wasm
 RUN npm run build
 
 # --- Stage 3: export --------------------------------------------------

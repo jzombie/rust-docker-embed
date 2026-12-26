@@ -6,17 +6,12 @@
 # production Dockerfile's `build` target -- which now includes the
 # WASM stage, so the generated wasm-bindgen glue in /app/src/wasm is
 # part of the image -- then bind-mounts the live frontend sources
-# over /app for HMR. Two volumes keep image-provided directories
-# from being shadowed by that bind mount:
-#
-#   - anonymous /app/node_modules: installed dependencies
-#   - named `wasm-src` at /app/src/wasm: generated WASM glue + blob
-#
-# The named volume is initialized from the image on first use. If you
-# change the Rust WASM client (container/wasm-client or
-# ../chat-service-definition), refresh it with
-# `docker compose -f container/docker-compose.dev.yml -p docker-embed-chat-example-dev down -v`
-# (this also drops the node_modules volume; it reinstalls on next up).
+# over /app for HMR. An anonymous /app/node_modules volume keeps the
+# installed dependencies from being shadowed by that bind mount.
+# The generated WASM glue is copied from /wasm (baked into the image
+# outside the bind mount) into /app/src/wasm at startup, so a
+# rebuilt WASM client takes effect on the next `up --build` with no
+# volume to refresh.
 #
 # Host port: ${VITE_DEV_PORT:-5173}; HMR client port:
 # ${VITE_HMR_CLIENT_PORT:-} (set by the Rust binary to its own public
@@ -32,16 +27,12 @@ services:
       target: build
       additional_contexts:
         - rust=../..
-    command: ["npm", "run", "dev", "--", "--host", "0.0.0.0", "--port", "5173", "--strictPort"]
+    command: ["sh", "-c", "rm -rf /app/src/wasm && mkdir -p /app/src/wasm && cp -a /wasm/. /app/src/wasm/ && exec npm run dev -- --host 0.0.0.0 --port 5173 --strictPort"]
     environment:
       VITE_USE_POLLING: "1"
       VITE_HMR_CLIENT_PORT: "${VITE_HMR_CLIENT_PORT:-}"
     volumes:
       - ./frontend:/app
       - /app/node_modules
-      - wasm-src:/app/src/wasm
     ports:
       - "127.0.0.1:${VITE_DEV_PORT:-5173}:5173"
-
-volumes:
-  wasm-src: {}

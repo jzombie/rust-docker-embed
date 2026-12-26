@@ -39,9 +39,9 @@ Notes:
   (release embed, below) whenever you want Docker to execute
   `tsc -b` over the app; type errors fail that build.
 - After changing Rust in `container/wasm-client/` or
-  `../chat-service-definition/`, refresh the dev volume once
-  with `docker compose -f container/docker-compose.dev.yml -p docker-embed-chat-example-dev down -v`,
-  then restart.
+  `../chat-service-definition/`, just restart: `up --build`
+  rebuilds the WASM client and the startup command copies the
+  fresh glue into `src/wasm/`.
 
 ## Production mode (release builds)
 
