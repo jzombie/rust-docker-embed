@@ -11,7 +11,7 @@ RUN apt-get update \
  && curl -fsSL "https://github.com/astral-sh/python-build-standalone/releases/download/${PYTHON_BUILD}/cpython-${PYTHON_VERSION}+${PYTHON_BUILD}-${PYTHON_TRIPLE}-install_only_stripped.tar.gz" -o /tmp/python.tar.gz \
  && mkdir -p /src \
  && tar -xzf /tmp/python.tar.gz -C /src \
- && tar -czf /python.tar.gz -C /src/python .
+ && cd /src/python && tar -czf /python.tar.gz *
 COPY app.py /app.py
 
 # Export stage: copy them to /, the root docker-embed exports.

@@ -36,7 +36,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    println!("embedded Python: {}", python.python().display());
+    println!("embedded Python tree: {}", python.root().display());
 
     let Some(script) = Assets::get("dist/app.py") else {
         eprintln!("embedded app script (dist/app.py) is missing");

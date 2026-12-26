@@ -222,7 +222,7 @@ Consequences worth knowing:
   and runs a Vite dev server in Docker directly for debug builds).
 - **Serve the files.** This crate embeds bytes and gives you
   `get`/`iter`. For the common case, this workspace also contains
-  `docker-embed-tiny-http-service` (`services/tiny-http-service/`),
+  `docker-embed-tiny-http-service` (`services/embedded/tiny-http-service/`),
   a small HTTP server crate (built on axum) that serves an embedded
   tree behind a synchronous `serve(host, port, prefix)` call, with
   content types, ETag revalidation, immutable caching for hashed
@@ -230,7 +230,7 @@ Consequences worth knowing:
   is the surface `docker_embed!`-generated accessor types
   register against, via `register_assets!`). For debug
   builds of Vite apps, `docker-embed-vite-dev-service`
-  (`services/vite-dev-service/`) builds and runs the Vite dev
+  (`services/dev/vite-dev-service/`) builds and runs the Vite dev
   server in Docker directly; callers proxy to it with
   tiny-http-service's proxy fallback (HMR included), so the same
   binary serves embedded assets in release and live sources in

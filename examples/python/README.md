@@ -44,7 +44,7 @@ python-build-standalone release.
 - `src/main.rs`: embeds both files, instantiates the
   interpreter via the service, writes `app.py` next to it,
   runs it, and forwards the exit code.
-- `services/python-interpreter-service/`
+- `services/embedded/python-interpreter-service/`
   (`docker-embed-python-interpreter-service`): host-side
   extraction and spawning of a caller-embedded install
   tarball. It contains no container and no interpreter of its
