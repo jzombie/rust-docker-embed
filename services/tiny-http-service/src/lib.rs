@@ -20,7 +20,6 @@
 //! }
 //! ```
 
-use std::borrow::Cow;
 use std::io;
 
 use axum::{
@@ -31,22 +30,11 @@ use axum::{
     response::{IntoResponse, Response},
 };
 
-/// One embedded file, detached from the generated accessor type.
-pub struct Asset {
-    /// File bytes (borrowed from the binary's static tables).
-    pub data: Cow<'static, [u8]>,
-    /// SHA-256 stamped by OxDock at compile time; served as the
-    /// response `ETag`.
-    pub sha256: [u8; 32],
-}
-
-/// The surface the server needs from a `docker_embed!`-generated
-/// accessor struct. Keys are always full staged keys, including the
-/// serve prefix (e.g. `"dist/index.html"`).
-pub trait EmbeddedAssets {
-    /// Look up one asset by full staged key; `None` on a miss.
-    fn get(key: &str) -> Option<Asset>;
-}
+/// The shared asset surface: defined in `docker-embed-service-traits`
+/// so other services can register the same accessor types, and
+/// re-exported here so `register_assets!` (which expands against
+/// this crate) and existing callers keep working unchanged.
+pub use docker_embed_service_traits::{Asset, EmbeddedAssets};
 
 /// Register a `docker_embed!`-generated accessor type as an
 /// [`EmbeddedAssets`] source for [`serve`]. This macro does exactly
@@ -177,6 +165,8 @@ async fn handle<A: EmbeddedAssets>(
 
 #[cfg(test)]
 mod tests {
+    use std::borrow::Cow;
+
     use super::*;
 
     struct Fake;

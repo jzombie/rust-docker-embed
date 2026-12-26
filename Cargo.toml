@@ -1,6 +1,6 @@
 [workspace]
-members = [".", "docker-embed-macros", "services/tiny-http-service", "examples/minimal", "examples/vite-react"]
-default-members = [".", "docker-embed-macros", "services/tiny-http-service"]
+members = [".", "docker-embed-macros", "services/tiny-http-service", "services/service-traits", "examples/minimal", "examples/vite-react"]
+default-members = [".", "docker-embed-macros", "services/tiny-http-service", "services/service-traits"]
 resolver = "2"
 
 [workspace.package]
@@ -10,6 +10,7 @@ edition = "2024"
 [workspace.dependencies]
 docker-embed = { path = "." }
 docker-embed-macros = { path = "docker-embed-macros" }
+docker-embed-service-traits = { path = "services/service-traits" }
 docker-embed-tiny-http-service = { path = "services/tiny-http-service" }
 oxdock = { version = "0.58.0-alpha", default-features = false }
 proc-macro2 = "1"

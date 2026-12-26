@@ -1,0 +1,5 @@
+[package]
+name = "docker-embed-service-traits"
+version.workspace = true
+edition.workspace = true
+description = "Shared traits for services that serve assets embedded by docker-embed"

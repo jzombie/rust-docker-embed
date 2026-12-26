@@ -150,7 +150,10 @@ Consequences worth knowing:
   a tiny HTTP service over that accessor, powered by axum
   underneath (content types, ETag revalidation, immutable
   hashed-asset caching, SPA fallback), behind a synchronous
-  `serve` API. Anything beyond that remains your server's job.
+  `serve` API. The accessor trait itself (`EmbeddedAssets`) lives
+  in the shared `docker-embed-service-traits` crate
+  (`services/service-traits/`) so other services can reuse it.
+  Anything beyond that remains your server's job.
 
 ## Examples
 

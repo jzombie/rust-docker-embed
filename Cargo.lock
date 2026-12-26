@@ -332,10 +332,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "docker-embed-service-traits"
+version = "0.1.0-alpha"
+
+[[package]]
 name = "docker-embed-tiny-http-service"
 version = "0.1.0-alpha"
 dependencies = [
  "axum",
+ "docker-embed-service-traits",
  "mime_guess",
  "percent-encoding",
  "tokio",
