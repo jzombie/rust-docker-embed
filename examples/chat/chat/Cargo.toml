@@ -2,7 +2,7 @@
 name = "docker-embed-chat-example"
 version.workspace = true
 edition.workspace = true
-description = "Chat app: Vite + React frontend and Rust/WASM Muxio client built in Docker, talking RPC to the Rust service in the same binary; debug builds proxy to the Vite dev server, release builds serve the embedded app"
+description = "Chat app: Vite + React frontend and Rust/WASM Muxio client built in Docker, talking RPC to the Rust service in the same binary; debug builds proxy to the Vite dev server in Docker, release builds serve the embedded app"
 include = ["src/**/*", "build.rs", "README.md", "container/*", "container/**/*", "prebuilt/*", "prebuilt/**/*"]
 
 [dependencies]
@@ -11,6 +11,7 @@ chrono = "0.4"
 clap = { version = "4", features = ["derive"] }
 docker-embed.workspace = true
 docker-embed-tiny-http-service.workspace = true
+docker-embed-vite-dev-service.workspace = true
 futures-executor = "0.3"
 futures-util = "0.3"
 docker-embed-chat-example-service-definition = { path = "../chat-service-definition", version = "0.1.0" }
@@ -18,9 +19,10 @@ muxio-rpc-service-caller = "=0.17.5-alpha"
 muxio-rpc-service-endpoint = "=0.17.5-alpha"
 muxio-sync-rpc-server = "=0.17.5-alpha"
 open = "5"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
 tokio = { version = "1", features = ["rt-multi-thread", "sync"] }
-tokio-tungstenite = "0.26"
 
 [build-dependencies]
 docker-embed.workspace = true
+
+[lints.cargo]
+unused_dependencies = "allow"

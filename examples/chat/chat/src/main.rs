@@ -11,8 +11,8 @@
 //!   `include_bytes!`. This binary serves that embedded app and
 //!   answers `/rpc` itself.
 //! - Debug (`cargo run`): nothing is embedded and Docker does not
-//!   build at compile time. The binary starts the Vite dev server
-//!   in Docker (`container/docker-compose.dev.yml`, live
+//!   build at compile time. The binary builds and runs the Vite
+//!   dev server in a Docker container directly (live
 //!   `container/frontend` sources bind-mounted) and proxies its
 //!   own port to it, HMR WebSocket included, while still answering
 //!   `/rpc` itself. Edits under `container/frontend/` hot-reload
@@ -39,18 +39,17 @@
 //! vite-react example is the plain `serve` form of the same
 //! thing). The `/rpc` handler bridges axum's async WebSocket to
 //! the sync Muxio server over channels (see `bridge`); in debug
-//! builds a proxy fallback forwards everything except `/rpc` to
-//! the Vite dev server instead of serving embedded assets.
+//! builds the `docker-embed-vite-dev-service` proxy fallback
+//! forwards everything except `/rpc` to the Vite dev server
+//! instead of serving embedded assets.
 
 use std::collections::VecDeque;
 use std::io::{self, Read, Write};
-use std::path::PathBuf;
-use std::process::{Child, Command};
+use std::path::Path;
 use std::sync::{
     Arc, Mutex, Weak,
     atomic::{AtomicU64, Ordering},
 };
-use std::time::{Duration, Instant};
 
 use axum::{
     Router,
@@ -99,31 +98,11 @@ docker_embed_tiny_http_service::register_assets!(SiteAssets);
 /// service in both modes.
 const DEV: bool = cfg!(debug_assertions);
 
-#[cfg(debug_assertions)]
-#[allow(dead_code)]
-fn dev_build_references_facade() {
-    // Referenced so the `docker-embed` dependency counts as used in
-    // debug builds, where the macro invocation above is cfg'd out.
-    let _ = docker_embed::watch::<&std::path::Path>;
-}
-
-#[cfg(not(debug_assertions))]
-#[allow(dead_code)]
-fn release_build_references_dev_proxy_crates() {
-    // Referenced so reqwest/tokio-tungstenite count as used in
-    // release builds, where the dev proxy code is cfg'd out.
-    let _ = std::any::type_name::<reqwest::Client>();
-    let _ = std::any::type_name::<tokio_tungstenite::tungstenite::Message>();
-}
-
-#[cfg(not(debug_assertions))]
 #[allow(dead_code)] // used by the release-only embedded-asset tests
 const INDEX_KEY: &str = "dist/index.html";
 const RPC_PATH: &str = "/rpc";
 const DEFAULT_HOST: &str = "127.0.0.1";
 const DEFAULT_PORT: u16 = 3000;
-const DEFAULT_DEV_PORT: u16 = 5173;
-const DEV_COMPOSE_PROJECT: &str = concat!(env!("CARGO_PKG_NAME"), "-dev");
 
 fn main() -> std::process::ExitCode {
     let mut opts = Opts::parse();
@@ -137,12 +116,29 @@ fn main() -> std::process::ExitCode {
     }
 
     // Dev mode: bring the Dockerized Vite dev server up before we
-    // advertise the URL. The stack lives until main returns (its
-    // Drop runs `docker compose down`); Ctrl-C goes to the whole
-    // foreground process group, compose included.
-    let _dev_stack = if DEV {
-        match DevStack::start(&opts, opts.port) {
-            Ok(stack) => Some(stack),
+    // advertise the URL. It lives until main returns (its Drop
+    // removes the container); Ctrl-C goes to the whole foreground
+    // process group, container included.
+    let _dev_server = if DEV {
+        let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut config = docker_embed_vite_dev_service::ViteDevConfig::new(
+            env!("CARGO_PKG_NAME"),
+            manifest_dir,
+            Path::new("container/frontend"),
+            opts.port,
+            opts.dev_port,
+        );
+        // The sibling contract crate sits outside the context; the
+        // WASM stage reads it as the `rust` build context, resolved
+        // relative to this manifest (the parent directory here).
+        config.build_context = Some(("rust", Path::new("..")));
+        // Generated WASM glue lives in the image at /wasm; copy it
+        // into a tmpfs at src/wasm (the bind-mounted host tree has
+        // no generated files, and tmpfs refreshes on every start).
+        config.tmpfs = &["/app/src/wasm"];
+        config.prepare = Some("cp -a /wasm/. /app/src/wasm/");
+        match docker_embed_vite_dev_service::start(&config) {
+            Ok(server) => Some(server),
             Err(message) => {
                 eprintln!("error: {message}");
                 return std::process::ExitCode::FAILURE;
@@ -197,11 +193,7 @@ fn app_router(opts: &Opts) -> Router {
     }
     #[cfg(debug_assertions)]
     {
-        app.fallback(proxy_fallback)
-            .with_state(Arc::new(ProxyState {
-                dev_port: opts.dev_port,
-                client: reqwest::Client::new(),
-            }))
+        app.merge(docker_embed_vite_dev_service::router(opts.dev_port))
     }
 }
 
@@ -220,7 +212,7 @@ fn print_embedded_files() {
 fn print_embedded_files() {
     println!(
         "dev (debug) build: nothing is embedded; the Vite dev server \
-         is proxied instead (see container/docker-compose.dev.yml)"
+         in Docker is proxied instead"
     );
     println!("rebuild with --release to embed and list the production assets");
 }
@@ -262,12 +254,8 @@ struct Opts {
     list: bool,
 
     /// Host port for the Vite dev server (debug builds only)
-    #[arg(long = "dev-port", value_name = "PORT", default_value_t = DEFAULT_DEV_PORT)]
+    #[arg(long = "dev-port", value_name = "PORT", default_value_t = docker_embed_vite_dev_service::DEFAULT_DEV_PORT)]
     dev_port: u16,
-
-    /// Compose file for debug-build dev mode [default: container/docker-compose.dev.yml in this repo]
-    #[arg(long = "dev-compose", value_name = "PATH")]
-    dev_compose_file: Option<PathBuf>,
 }
 
 /// Handle one Muxio RPC connection: upgrade the WebSocket, then
@@ -624,273 +612,6 @@ fn run_sync_server(read: Box<dyn Read + Send>, write: Box<dyn Write + Send>) {
     lock(&CONNECTIONS).retain(|weak| weak.upgrade().is_some());
 }
 
-/// State for the debug-build proxy fallback.
-#[cfg(debug_assertions)]
-struct ProxyState {
-    dev_port: u16,
-    client: reqwest::Client,
-}
-
-/// Debug-build fallback: forward everything to the Vite dev
-/// server. Plain requests go through reqwest (streamed back);
-/// WebSocket upgrades (HMR) are relayed message-by-message
-/// between the browser socket and an upstream socket to Vite, so
-/// the browser's HMR client reconnects through this port.
-#[cfg(debug_assertions)]
-async fn proxy_fallback(
-    axum::extract::State(state): axum::extract::State<Arc<ProxyState>>,
-    req: axum::extract::Request,
-) -> axum::response::Response {
-    use axum::extract::FromRequestParts;
-    use axum::http::{StatusCode, header};
-
-    let (mut parts, body) = req.into_parts();
-    if is_websocket_upgrade(&parts.headers) {
-        let path_and_query = parts
-            .uri
-            .path_and_query()
-            .map(|pq| pq.as_str().to_string())
-            .unwrap_or_else(|| "/".to_string());
-        return match WebSocketUpgrade::from_request_parts(&mut parts, &()).await {
-            Ok(ws) => {
-                let dev_port = state.dev_port;
-                ws.on_upgrade(move |socket| async move {
-                    relay_websocket(socket, dev_port, path_and_query).await;
-                })
-                .into_response()
-            }
-            Err(rejection) => rejection.into_response(),
-        };
-    }
-
-    let path_and_query = parts
-        .uri
-        .path_and_query()
-        .map(|pq| pq.as_str().to_string())
-        .unwrap_or_else(|| "/".to_string());
-    let url = format!("http://127.0.0.1:{}{path_and_query}", state.dev_port);
-    let mut builder = state.client.request(parts.method.clone(), &url);
-    for (name, value) in parts.headers.iter() {
-        // Hop-by-hop / framing headers are rebuilt by reqwest from
-        // the actual request it sends.
-        let n = name.as_str();
-        if n == header::HOST.as_str()
-            || n == header::CONNECTION.as_str()
-            || n == header::CONTENT_LENGTH.as_str()
-            || n == header::TRANSFER_ENCODING.as_str()
-            || n == header::TE.as_str()
-            || n == header::TRAILER.as_str()
-            || n == header::UPGRADE.as_str()
-            || n == "keep-alive"
-            || n == "proxy-authorization"
-            || n == "proxy-authenticate"
-        {
-            continue;
-        }
-        builder = builder.header(name.clone(), value.clone());
-    }
-    let bytes = match axum::body::to_bytes(body, 64 * 1024 * 1024).await {
-        Ok(bytes) => bytes,
-        Err(err) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                format!("request body error: {err}\n"),
-            )
-                .into_response();
-        }
-    };
-    match builder.body(bytes).send().await {
-        Ok(resp) => {
-            let status = resp.status();
-            let mut response = axum::response::Response::builder().status(status);
-            for (name, value) in resp.headers().iter() {
-                let n = name.as_str();
-                if n == header::CONNECTION.as_str()
-                    || n == header::TRANSFER_ENCODING.as_str()
-                    || n == header::CONTENT_LENGTH.as_str()
-                {
-                    continue;
-                }
-                response = response.header(name.clone(), value.clone());
-            }
-            match response.body(axum::body::Body::from_stream(resp.bytes_stream())) {
-                Ok(response) => response,
-                Err(err) => (StatusCode::INTERNAL_SERVER_ERROR, format!("{err}\n")).into_response(),
-            }
-        }
-        Err(err) => (
-            StatusCode::BAD_GATEWAY,
-            format!(
-                "Vite dev server is not reachable at 127.0.0.1:{} ({err})\n",
-                state.dev_port
-            ),
-        )
-            .into_response(),
-    }
-}
-
-/// Relay an upgraded browser WebSocket to the Vite dev server's
-/// WebSocket at the same path, message by message, until either
-/// side closes.
-#[cfg(debug_assertions)]
-async fn relay_websocket(browser: WebSocket, dev_port: u16, path_and_query: String) {
-    use tokio_tungstenite::tungstenite::Message as UpMessage;
-
-    let url = format!("ws://127.0.0.1:{dev_port}{path_and_query}");
-    let Ok((upstream, _response)) = tokio_tungstenite::connect_async(&url).await else {
-        eprintln!("warning: dev proxy could not reach Vite WebSocket at {url}");
-        return;
-    };
-    let (mut up_tx, mut up_rx) = upstream.split();
-    let (mut down_tx, mut down_rx) = browser.split();
-
-    let browser_to_vite = async {
-        while let Some(Ok(message)) = down_rx.next().await {
-            let up = match message {
-                axum::extract::ws::Message::Text(text) => UpMessage::Text(text.to_string().into()),
-                axum::extract::ws::Message::Binary(bytes) => UpMessage::Binary(bytes),
-                axum::extract::ws::Message::Ping(bytes) => UpMessage::Ping(bytes),
-                axum::extract::ws::Message::Pong(bytes) => UpMessage::Pong(bytes),
-                axum::extract::ws::Message::Close(_) => {
-                    let _ = up_tx.send(UpMessage::Close(None)).await;
-                    break;
-                }
-            };
-            if up_tx.send(up).await.is_err() {
-                break;
-            }
-        }
-    };
-    let vite_to_browser = async {
-        while let Some(Ok(message)) = up_rx.next().await {
-            let down = match message {
-                UpMessage::Text(text) => axum::extract::ws::Message::Text(text.to_string().into()),
-                UpMessage::Binary(bytes) => axum::extract::ws::Message::Binary(bytes),
-                UpMessage::Ping(bytes) => axum::extract::ws::Message::Ping(bytes),
-                UpMessage::Pong(bytes) => axum::extract::ws::Message::Pong(bytes),
-                UpMessage::Close(_) => {
-                    let _ = down_tx.send(axum::extract::ws::Message::Close(None)).await;
-                    break;
-                }
-                UpMessage::Frame(frame) => {
-                    axum::extract::ws::Message::Binary(frame.into_payload().into())
-                }
-            };
-            if down_tx.send(down).await.is_err() {
-                break;
-            }
-        }
-    };
-    tokio::select! {
-        _ = browser_to_vite => {}
-        _ = vite_to_browser => {}
-    }
-}
-
-#[cfg(debug_assertions)]
-fn is_websocket_upgrade(headers: &axum::http::HeaderMap) -> bool {
-    let has_token = |name: &str, token: &str| {
-        headers
-            .get_all(name)
-            .iter()
-            .filter_map(|v| v.to_str().ok())
-            .any(|v| {
-                v.split(',')
-                    .any(|part| part.trim().eq_ignore_ascii_case(token))
-            })
-    };
-    has_token(axum::http::header::CONNECTION.as_str(), "upgrade")
-        && has_token(axum::http::header::UPGRADE.as_str(), "websocket")
-}
-
-/// Owns the foreground `docker compose up` child for the Vite dev
-/// server. Startup polls the dev port until Vite accepts
-/// connections (or the child exits / a generous deadline passes).
-struct DevStack {
-    child: Child,
-    compose_file: PathBuf,
-}
-
-impl DevStack {
-    fn start(opts: &Opts, public_port: u16) -> Result<Self, String> {
-        let compose_file = opts.dev_compose_file.clone().unwrap_or_else(|| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("container/docker-compose.dev.yml")
-        });
-        if !compose_file.is_file() {
-            return Err(format!(
-                "dev compose file not found: {} (run from the repo \
-                 checkout, or pass --dev-compose <PATH>)",
-                compose_file.display()
-            ));
-        }
-        if opts.dev_port == public_port {
-            return Err(format!(
-                "--dev-port {public_port} collides with the public port; \
-                 pick a different --dev-port"
-            ));
-        }
-
-        let mut child = Command::new("docker")
-            .args(["compose", "-f"])
-            .arg(&compose_file)
-            .args(["-p", DEV_COMPOSE_PROJECT, "up", "--build"])
-            .env("VITE_DEV_PORT", opts.dev_port.to_string())
-            .env("VITE_HMR_CLIENT_PORT", public_port.to_string())
-            .spawn()
-            .map_err(|err| {
-                format!(
-                    "failed to start `docker compose` for dev mode \
-                     (is Docker installed and running?): {err}"
-                )
-            })?;
-
-        let deadline = Instant::now() + Duration::from_secs(180);
-        loop {
-            if let Some(status) = child
-                .try_wait()
-                .map_err(|err| format!("waiting on `docker compose` failed: {err}"))?
-            {
-                return Err(format!(
-                    "`docker compose up` exited early ({status}); \
-                     see its output above"
-                ));
-            }
-            if std::net::TcpStream::connect(("127.0.0.1", opts.dev_port)).is_ok() {
-                break;
-            }
-            if Instant::now() >= deadline {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(format!(
-                    "timed out waiting for the Vite dev server on port {}",
-                    opts.dev_port
-                ));
-            }
-            std::thread::sleep(Duration::from_millis(250));
-        }
-
-        println!("Vite dev server is up; starting proxy on port {public_port}.");
-        Ok(DevStack {
-            child,
-            compose_file,
-        })
-    }
-}
-
-impl Drop for DevStack {
-    fn drop(&mut self) {
-        let _ = Command::new("docker")
-            .args(["compose", "-f"])
-            .arg(&self.compose_file)
-            .args(["-p", DEV_COMPOSE_PROJECT, "down"])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status();
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -932,21 +653,6 @@ mod tests {
         reader.read_to_end(&mut got).unwrap();
         writer.join().unwrap();
         assert_eq!(got, b"hello muxio");
-    }
-
-    #[cfg(debug_assertions)]
-    #[test]
-    fn websocket_upgrade_detection() {
-        use axum::http::{HeaderMap, header};
-
-        let mut headers = HeaderMap::new();
-        assert!(!is_websocket_upgrade(&headers));
-        headers.insert(header::CONNECTION, "Upgrade".parse().unwrap());
-        assert!(!is_websocket_upgrade(&headers));
-        headers.insert(header::UPGRADE, "websocket".parse().unwrap());
-        assert!(is_websocket_upgrade(&headers));
-        headers.insert(header::CONNECTION, "keep-alive".parse().unwrap());
-        assert!(!is_websocket_upgrade(&headers));
     }
 
     #[cfg(not(debug_assertions))]

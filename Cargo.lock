@@ -492,15 +492,14 @@ dependencies = [
  "docker-embed",
  "docker-embed-chat-example-service-definition",
  "docker-embed-tiny-http-service",
+ "docker-embed-vite-dev-service",
  "futures-executor",
  "futures-util",
  "muxio-rpc-service-caller",
  "muxio-rpc-service-endpoint",
  "muxio-sync-rpc-server",
  "open",
- "reqwest",
  "tokio",
- "tokio-tungstenite 0.26.2",
 ]
 
 [[package]]
@@ -550,9 +549,21 @@ version = "0.1.0-alpha"
 dependencies = [
  "axum",
  "docker-embed-service-traits",
+ "futures-util",
  "mime_guess",
  "percent-encoding",
+ "reqwest",
  "tokio",
+ "tokio-tungstenite 0.26.2",
+]
+
+[[package]]
+name = "docker-embed-vite-dev-service"
+version = "0.1.0-alpha"
+dependencies = [
+ "axum",
+ "docker-embed-tiny-http-service",
+ "oxdock",
 ]
 
 [[package]]
@@ -562,6 +573,7 @@ dependencies = [
  "clap",
  "docker-embed",
  "docker-embed-tiny-http-service",
+ "docker-embed-vite-dev-service",
 ]
 
 [[package]]

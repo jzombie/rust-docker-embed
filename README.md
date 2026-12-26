@@ -197,8 +197,11 @@ Consequences worth knowing:
   after compile time. Extracting files from arbitrary prebuilt
   images (as opposed to building a Dockerfile's export stage) is
   also out of scope.
-- **Provide a dev server.** Live-reload proxies, HMR forwarding, and
-  `docker compose` setups remain your application's job.
+- **Provide a dev server.** Live-reload proxies and HMR forwarding
+  remain your application's job (this workspace's service layer
+  provides the pieces: `docker-embed-tiny-http-service`'s generic
+  proxy fallback and `docker-embed-vite-dev-service`, which builds
+  and runs a Vite dev server in Docker directly for debug builds).
 - **Serve the files.** This crate embeds bytes and gives you
   `get`/`iter`. For the common case, this workspace also contains
   `docker-embed-tiny-http-service` (`services/tiny-http-service/`),
@@ -208,19 +211,27 @@ Consequences worth knowing:
   asset files, and SPA fallback. The lookup trait it needs
   (`EmbeddedAssets`) lives in the shared
   `docker-embed-service-traits` crate (`services/service-traits/`)
-  so other servers can reuse the same accessor types.
+  so other servers can reuse the same accessor types. For debug
+  builds of Vite apps, `docker-embed-vite-dev-service`
+  (`services/vite-dev-service/`, built on tiny-http-service's proxy)
+  builds and runs the Vite dev server in Docker directly and
+  proxies to it with HMR, so the same binary serves embedded
+  assets in release and live sources in debug.
 
 ## Examples in this repo
 
 All examples are workspace members but not default members
-(building them runs `docker build`; the chat example's debug
-build is the exception: it embeds nothing and proxies to the
-Vite dev server in Docker instead), so build them by package
-name:
+(building them runs `docker build`; debug builds of the Vite
+examples are the exception: they embed nothing and proxy to the
+Vite dev server in Docker instead, with HMR), so build them by
+package name:
 
 ```sh
-# Vite + React app, built in Docker and served from the binary
+# Vite + React app, built in Docker and served from the binary.
+# Debug builds proxy to the Vite dev server in Docker (HMR);
+# release builds serve the embedded app.
 cargo run -p docker-embed-vite-react-example
+cargo run -p docker-embed-vite-react-example --release
 cargo run -p docker-embed-vite-react-example -- --port 8080
 
 # Chat app: frontend talks Muxio RPC to the Rust service in the same

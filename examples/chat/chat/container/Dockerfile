@@ -17,8 +17,8 @@
 # package outside it (`../chat-service-definition`) and reaches
 # the WASM stage as the additional build context `rust`
 # (`COPY --from=rust` below), supplied by `docker_embed!` via
-# `docker_args` and by the dev compose file via
-# `additional_contexts`; the WASM is compiled here, inside this
+# `docker_args` (release) and by the debug-mode `docker build` in
+# src/main.rs; the WASM is compiled here, inside this
 # stage, from those local sources. The workspace root manifest
 # is `workspace.toml`, copied into place below.
 
@@ -59,9 +59,9 @@ COPY frontend .
 # frontend imports these from src/wasm/ (see src/rpc.ts); Vite bundles
 # the JS and emits the .wasm as a hashed asset in dist/.
 COPY --from=wasm-build /out/wasm ./src/wasm
-# Pristine copy outside /app for the dev stack, whose bind mount
-# over /app shadows src/wasm; its startup command copies this into
-# place (see docker-compose.dev.yml).
+# Pristine copy outside /app for dev mode, whose frontend bind
+# mount shadows src/wasm; the dev container copies this into a
+# tmpfs at src/wasm before Vite starts.
 COPY --from=wasm-build /out/wasm /wasm
 RUN npm run build
 

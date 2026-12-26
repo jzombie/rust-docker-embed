@@ -36,6 +36,16 @@ use axum::{
 /// this crate) and existing callers keep working unchanged.
 pub use docker_embed_service_traits::{Asset, EmbeddedAssets};
 
+/// Reverse-proxy fallback (feature `proxy`): forwards HTTP and
+/// WebSocket traffic to an upstream server, for debug builds that
+/// keep their own routes and proxy the rest (for example to a Vite
+/// dev server managed by `docker-embed-vite-dev-service`).
+#[cfg(feature = "proxy")]
+pub mod proxy;
+
+#[cfg(feature = "proxy")]
+pub use proxy::proxy_router;
+
 /// Register a `docker_embed!`-generated accessor type as an
 /// [`EmbeddedAssets`] source for [`serve`]. This macro does exactly
 /// one repetitive thing: adapt OxDock's generated `EmbeddedFile`
