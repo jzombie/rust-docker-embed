@@ -38,8 +38,8 @@
 //! }
 //!
 //! fn main() {
-//!     // Keys are `<context>/<dest>/…` paths inside the binary.
-//!     let index = SiteAssets::get("container/dist/index.html").unwrap();
+//!     // Keys are `<dest>/…` paths inside the binary.
+//!     let index = SiteAssets::get("dist/index.html").unwrap();
 //!     assert!(!index.data.is_empty());
 //! }
 //! ```

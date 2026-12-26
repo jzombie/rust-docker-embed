@@ -28,8 +28,8 @@ docker_embed! {
     assert_contains: [("index.html", "<div id=\"root\">"), ("robots.txt", "User-agent")],
 }
 
-// Keys are `<context>/<dest>/…` paths inside the binary.
-let index = SiteAssets::get("container/dist/index.html").unwrap();
+// Keys are `<dest>/…` paths inside the binary.
+let index = SiteAssets::get("dist/index.html").unwrap();
 ```
 
 Pair it with a one-line `build.rs` so Cargo notices non-Rust inputs:
@@ -68,7 +68,7 @@ order; duplicates and unknown fields are compile errors.
 | `context` | — (required) | Manifest-relative Docker build context directory |
 | `out_dir` | `"prebuilt"` | OxDock staging directory, manifest-relative |
 | `dockerfile` | `"Dockerfile"` | Path relative to `context` |
-| `dest` | `"dist"` | Single-segment export dir under `context`; Docker writes `<context>/<dest>/`, assets are keyed `<context>/<dest>/…` |
+| `dest` | `"dist"` | Single-segment export dir under `context`; Docker writes `<context>/<dest>/` on the host, assets are keyed `<dest>/…` in the binary |
 | `tag` | `{{ env:CARGO_PKG_NAME }}-docker-embed-<name>` | Image tag for the build |
 | `target` | Dockerfile's last stage | `docker build --target` |
 | `platform` | host default | `docker build --platform` |
@@ -96,7 +96,7 @@ The generated OxDock script:
    against the real checkout. No `docker run`/`cp`, nothing left
    running.
 4. Copies only the artifact tree into the OxDock snapshot under
-   `<context>/<dest>/…` keys, strips the sentinel back out, and runs
+   `<dest>/…` keys, strips the sentinel back out, and runs
    the optional `assert_contains` check.
 
 ### Caching and the fingerprint

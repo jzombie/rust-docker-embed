@@ -22,7 +22,7 @@ docker_embed::docker_embed! {
 docker_embed_tiny_http_service::register_assets!(Assets);
 
 fn main() {
-    serve::<Assets>("127.0.0.1", 3000, "container/dist").unwrap();
+    serve::<Assets>("127.0.0.1", 3000, "dist").unwrap();
 }
 ```
 

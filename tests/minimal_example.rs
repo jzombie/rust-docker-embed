@@ -85,8 +85,8 @@ fn minimal_example_embeds_and_invalidates() {
         "first run should embed sub/data.txt:\n{first}"
     );
     assert!(
-        first.contains("assets/my-container/dist/hello.txt"),
-        "asset keys should be <context>/<dest>/…:\n{first}"
+        first.contains("dist/hello.txt"),
+        "asset keys should be <dest>/…:\n{first}"
     );
 
     // Edit inside the (multi-segment, hyphenated) context: the

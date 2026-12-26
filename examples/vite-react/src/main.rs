@@ -37,8 +37,8 @@ struct Args {
 fn main() {
     let args = Args::parse();
 
-    // Keys are staged under `<context>/<dest>/…`.
-    if let Err(err) = serve::<Assets>(&args.host, args.port, "container/dist") {
+    // Keys are staged under `<dest>/…`.
+    if let Err(err) = serve::<Assets>(&args.host, args.port, "dist") {
         eprintln!("error: {err}");
         std::process::exit(1);
     }

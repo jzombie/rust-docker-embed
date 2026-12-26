@@ -4,7 +4,7 @@
 //! embedded-assets semantics on top of it:
 //!
 //! - requests resolve under a staged key `prefix`
-//!   (e.g. `"container/dist"`), with `..` traversal rejected;
+//!   (e.g. `"dist"`), with `..` traversal rejected;
 //! - extensionless paths fall back to `index.html` (SPA routing),
 //!   missing files with an extension return 404;
 //! - responses carry `ETag` revalidation from each asset's OxDock
@@ -16,7 +16,7 @@
 //! docker_embed_tiny_http_service::register_assets!(Assets);
 //!
 //! fn main() {
-//!     docker_embed_tiny_http_service::serve::<Assets>("127.0.0.1", 3000, "container/dist").unwrap();
+//!     docker_embed_tiny_http_service::serve::<Assets>("127.0.0.1", 3000, "dist").unwrap();
 //! }
 //! ```
 
@@ -42,7 +42,7 @@ pub struct Asset {
 
 /// The surface the server needs from a `docker_embed!`-generated
 /// accessor struct. Keys are always full staged keys, including the
-/// serve prefix (e.g. `"container/dist/index.html"`).
+/// serve prefix (e.g. `"dist/index.html"`).
 pub trait EmbeddedAssets {
     /// Look up one asset by full staged key; `None` on a miss.
     fn get(key: &str) -> Option<Asset>;
@@ -81,10 +81,10 @@ macro_rules! register_assets {
     };
 }
 
-/// Serve `A` under `prefix` (e.g. `"container/dist"`) until killed.
+/// Serve `A` under `prefix` (e.g. `"dist"`) until killed.
 ///
 /// `host`/`port` are the bind address; `prefix` is the staged key
-/// prefix of the exported tree (`<context>/<dest>` from the
+/// prefix of the exported tree (`<dest>` from the
 /// `docker_embed!` invocation), and `/` maps to
 /// `<prefix>/index.html`. Synchronous from the caller's point of
 /// view — it builds its own tokio runtime and blocks in

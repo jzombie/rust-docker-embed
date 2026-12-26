@@ -15,10 +15,8 @@ fn main() {
         println!("embedded: {key}");
     }
 
-    let hello =
-        Assets::get("assets/my-container/dist/hello.txt").expect("hello.txt must be embedded");
-    let data = Assets::get("assets/my-container/dist/sub/data.txt")
-        .expect("sub/data.txt must be embedded");
+    let hello = Assets::get("dist/hello.txt").expect("hello.txt must be embedded");
+    let data = Assets::get("dist/sub/data.txt").expect("sub/data.txt must be embedded");
 
     println!("hello.txt: {}", String::from_utf8_lossy(&hello.data));
     println!("sub/data.txt: {}", String::from_utf8_lossy(&data.data));
