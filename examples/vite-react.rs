@@ -8,13 +8,7 @@ fn main() {
         LET $tail : STRINGS = ARGV();
         RUN ["cargo", "run", "--quiet", "-p", "docker-embed-vite-react-example", "--", $tail];
     };
-    let root = match GuardedPath::new_root_from_str(env!("CARGO_MANIFEST_DIR")) {
-        Ok(root) => root,
-        Err(err) => {
-            eprintln!("{err}");
-            std::process::exit(1);
-        }
-    };
+    let root = GuardedPath::new_root_from_str(env!("CARGO_MANIFEST_DIR")).expect("workspace root");
     let mut io = ExecIo::default();
     io.set_script_args(
         std::env::args_os()
