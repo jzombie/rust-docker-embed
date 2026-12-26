@@ -200,14 +200,23 @@ Consequences worth knowing:
 
 ## Examples in this repo
 
-Both examples are workspace members but not default members
-(building either runs `docker build`), so build them by package
+All examples are workspace members but not default members
+(building them runs `docker build`; the chat example's debug
+build is the exception: it embeds nothing and proxies to the
+Vite dev server in Docker instead), so build them by package
 name:
 
 ```sh
 # Vite + React app, built in Docker and served from the binary
 cargo run -p docker-embed-vite-react-example
 cargo run -p docker-embed-vite-react-example -- --port 8080
+
+# Chat app: frontend talks Muxio RPC to the Rust service in the same
+# binary. Debug builds proxy to the Vite dev server in Docker
+# (live reload, /rpc stays local); release builds serve the
+# embedded app.
+cargo run -p docker-embed-chat-example
+cargo run -p docker-embed-chat-example --release
 
 # Minimal scratch-Dockerfile fixture
 cargo run -p docker-embed-minimal-example
@@ -220,9 +229,9 @@ cargo test            # unit tests + e2e fixture (skips without Docker)
 ```
 
 The e2e test builds `examples/minimal/` (a `FROM scratch` Dockerfile
-under a multi-segment, hyphenated context, `assets/my-container`)
-through the real macro, then edits a file inside the context and
-asserts the fingerprint invalidates and the new bytes are embedded.
+in its `container/` context) through the real macro, then edits a
+file inside the context and asserts the fingerprint invalidates
+and the new bytes are embedded.
 It needs a running Docker daemon and skips cleanly without one.
 
 ## Status

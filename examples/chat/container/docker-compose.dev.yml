@@ -1,0 +1,45 @@
+# Dev-only Vite server, used by debug builds (`cargo run`, see
+# src/main.rs): the binary brings this stack up and proxies to it.
+#
+# Release builds never use this file: `docker_embed!` only exports
+# the Dockerfile's final stage. It reuses the
+# production Dockerfile's `build` target -- which now includes the
+# WASM stage, so the generated wasm-bindgen glue in /app/src/wasm is
+# part of the image -- then bind-mounts the live frontend sources
+# over /app for HMR. Two volumes keep image-provided directories
+# from being shadowed by that bind mount:
+#
+#   - anonymous /app/node_modules: installed dependencies
+#   - named `wasm-src` at /app/src/wasm: generated WASM glue + blob
+#
+# The named volume is initialized from the image on first use. If you
+# change the Rust WASM client (container/wasm-client or
+# container/service-definition), refresh it with
+# `docker compose -f container/docker-compose.dev.yml -p docker-embed-chat-example-dev down -v`
+# (this also drops the node_modules volume; it reinstalls on next up).
+#
+# Host port: ${VITE_DEV_PORT:-5173}; HMR client port:
+# ${VITE_HMR_CLIENT_PORT:-} (set by the Rust binary to its own public
+# port, so the browser's HMR WebSocket comes back through the proxy).
+# The Muxio RPC WebSocket (/rpc) is handled by the Rust binary itself
+# in dev mode too -- see the proxy bypass in src/main.rs.
+
+services:
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: build
+    command: ["npm", "run", "dev", "--", "--host", "0.0.0.0", "--port", "5173", "--strictPort"]
+    environment:
+      VITE_USE_POLLING: "1"
+      VITE_HMR_CLIENT_PORT: "${VITE_HMR_CLIENT_PORT:-}"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+      - wasm-src:/app/src/wasm
+    ports:
+      - "127.0.0.1:${VITE_DEV_PORT:-5173}:5173"
+
+volumes:
+  wasm-src: {}

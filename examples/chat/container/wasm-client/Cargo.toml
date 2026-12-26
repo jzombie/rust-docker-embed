@@ -1,0 +1,19 @@
+[package]
+name = "hello-wasm-client"
+version = "0.1.0"
+edition = "2024"
+description = "WASM Muxio RPC client: lets the Vite frontend call the Rust service in the same binary"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+hello-service-definition = { path = "../service-definition" }
+js-sys = "0.3"
+muxio-rpc-service-endpoint = { version = "=0.17.5-alpha" }
+muxio-wasm-rpc-client = { version = "=0.17.5-alpha" }
+# Pinned exactly: the wasm-bindgen CLI used in the Docker build must
+# match the crate version that generated the bindings ABI.
+wasm-bindgen = "=0.2.114"
+wasm-bindgen-futures = "0.4"
