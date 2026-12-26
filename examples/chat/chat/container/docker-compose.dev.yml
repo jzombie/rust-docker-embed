@@ -9,9 +9,10 @@
 # over /app for HMR. An anonymous /app/node_modules volume keeps the
 # installed dependencies from being shadowed by that bind mount.
 # The generated WASM glue is copied from /wasm (baked into the image
-# outside the bind mount) into /app/src/wasm at startup, so a
-# rebuilt WASM client takes effect on the next `up --build` with no
-# volume to refresh.
+# outside the bind mount) into the wasm-src volume at /app/src/wasm
+# at every startup, so a rebuilt WASM client takes effect on the
+# next `up --build` with no volume to refresh, and the host tree
+# stays clean of generated files.
 #
 # Host port: ${VITE_DEV_PORT:-5173}; HMR client port:
 # ${VITE_HMR_CLIENT_PORT:-} (set by the Rust binary to its own public
@@ -27,12 +28,16 @@ services:
       target: build
       additional_contexts:
         - rust=../..
-    command: ["sh", "-c", "rm -rf /app/src/wasm && mkdir -p /app/src/wasm && cp -a /wasm/. /app/src/wasm/ && exec npm run dev -- --host 0.0.0.0 --port 5173 --strictPort"]
+    command: ["sh", "-c", "mkdir -p /app/src/wasm && find /app/src/wasm -mindepth 1 -delete && cp -a /wasm/. /app/src/wasm/ && exec npm run dev -- --host 0.0.0.0 --port 5173 --strictPort"]
     environment:
       VITE_USE_POLLING: "1"
       VITE_HMR_CLIENT_PORT: "${VITE_HMR_CLIENT_PORT:-}"
     volumes:
       - ./frontend:/app
       - /app/node_modules
+      - wasm-src:/app/src/wasm
     ports:
       - "127.0.0.1:${VITE_DEV_PORT:-5173}:5173"
+
+volumes:
+  wasm-src: {}

@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "macros", "services/tiny-http-service", "services/service-traits", "examples/minimal", "examples/vite-react", "examples/chat", "examples/chat-service-definition", "examples/chat/container/wasm-client"]
+members = [".", "macros", "services/tiny-http-service", "services/service-traits", "examples/minimal", "examples/vite-react", "examples/chat/chat", "examples/chat/chat-service-definition", "examples/chat/chat/container/wasm-client"]
 default-members = [".", "macros", "services/tiny-http-service", "services/service-traits"]
 resolver = "2"
 
