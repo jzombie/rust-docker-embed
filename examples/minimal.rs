@@ -6,7 +6,7 @@ fn main() {
         TYPE STRINGS = LIST<STRING>;
         WORKSPACE LOCAL;
         LET $tail : STRINGS = ARGV();
-        RUN ["cargo", "run", "--quiet", "-p", "docker-embed-minimal-example", "--", $tail];
+        RUN ["cargo", "run", "-p", "docker-embed-minimal-example", "--", $tail];
     };
     let root = GuardedPath::new_root_from_str(env!("CARGO_MANIFEST_DIR")).expect("workspace root");
     let mut io = ExecIo::default();
