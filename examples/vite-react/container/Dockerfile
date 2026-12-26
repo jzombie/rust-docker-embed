@@ -14,5 +14,9 @@ RUN npm ci
 COPY . .
 RUN npm run build
 
+# scratch = empty base image. Only what is copied in exists here,
+# and only this stage is exported by the docker-embed macro.
 FROM scratch AS export
+
+# /app/dist is vite's build output — the tree the macro embeds.
 COPY --from=build /app/dist/ /
