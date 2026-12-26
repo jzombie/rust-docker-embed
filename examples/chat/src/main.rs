@@ -23,7 +23,7 @@
 //! Caching (release): OxDock fingerprints the build context, so
 //! editing anything under `container/` re-runs the Docker build
 //! on the next `cargo build`, while an unchanged tree skips Docker
-//! and reuses `prebuilt/`.
+//! and reuses `container-artifacts/`.
 //!
 //! The frontend talks to a Muxio RPC service in this same binary:
 //! a Rust/WASM client (built by the Dockerfile's WASM stage and

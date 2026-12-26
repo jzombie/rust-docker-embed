@@ -104,7 +104,7 @@ order; duplicates and unknown fields are compile errors.
 |---|---|---|
 | `name` | `Assets` | Generated embedded-assets struct |
 | `context` | (required) | Manifest-relative Docker build context directory; `"."` is the crate root |
-| `out_dir` | `"prebuilt"` | Staging directory for the exported tree and its fingerprint hash, manifest-relative |
+| `out_dir` | `"container-artifacts"` | Staging directory for the exported tree and its fingerprint hash, manifest-relative |
 | `dockerfile` | `"Dockerfile"` | Path relative to `context` |
 | `dest` | `"dist"` | Single-segment export directory name; Docker writes `.docker-embed/<dest>/` at the crate root (outside `context`), and assets are keyed `<dest>/…` in the binary |
 | `tag` | `<package>-docker-embed-<name>` | Image tag for the build (package name baked in at expansion) |
@@ -134,7 +134,7 @@ At compile time, the generated script:
    against your real checkout. There is no `docker run` and no
    `docker cp`.
 4. Copies only the exported tree into the staging directory
-   (`prebuilt/` by default) under `<dest>/…` keys, removes the
+   (`container-artifacts/` by default) under `<dest>/…` keys, removes the
    marker copy, and runs the optional `assert_contains` check. The
    generated accessor then embeds those staged files.
 
@@ -142,7 +142,7 @@ At compile time, the generated script:
 
 Before running anything, OxDock computes a fingerprint: a hash of
 the generated script plus the contents of every file in your build
-context. The hash is stored in `prebuilt/.oxdock_hash`. If a
+context. The hash is stored in `container-artifacts/.oxdock_hash`. If a
 rebuild finds the same fingerprint and the staged files still
 present, Docker is skipped entirely and the staged files are reused.
 Editing any file in the context changes the fingerprint and re-runs
@@ -181,19 +181,19 @@ Consequences worth knowing:
   whole directory. (Size cap and exclusions as noted above.)
 - **Publishing.** People building your crate from the registry may
   have no Docker daemon, and their source tree may be read-only, so
-  a published crate must ship the staged `prebuilt/` tree (with its
+  a published crate must ship the staged `container-artifacts/` tree (with its
   `.oxdock_hash`) in its package. Downstream builds then validate
   the fingerprint and embed the staged files without running Docker.
-  To ship it, build your crate first so `prebuilt/` exists on disk,
-  then commit `prebuilt/` to version control (the examples here
+  To ship it, build your crate first so `container-artifacts/` exists on disk,
+  then commit `container-artifacts/` to version control (the examples here
   do, and force-include it via `include` patterns as well).
   Committing is required for a plain `cargo publish` with default
   settings: Cargo refuses to package shipped files that are not
   committed (unless `--allow-dirty` is passed), and a fresh clone
-  would not contain a gitignored `prebuilt/` at all. Commit
+  would not contain a gitignored `container-artifacts/` at all. Commit
   rebuilds in their own commit, separate from source changes, so
   generated blobs never bury source diffs in review. Crates that
-  are never published can simply gitignore `prebuilt/` and
+  are never published can simply gitignore `container-artifacts/` and
   `.docker-embed/` and regenerate them locally.
 
 ## What this crate deliberately does not do

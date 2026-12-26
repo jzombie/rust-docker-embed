@@ -4,7 +4,7 @@ docker_embed! {
     name: Assets,
     context: "container",
     dest: "dist",
-    out_dir: "prebuilt",
+    out_dir: "container-artifacts",
     assert_contains: ("hello.txt", "hello from docker"),
 }
 

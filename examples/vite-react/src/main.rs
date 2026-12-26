@@ -32,7 +32,7 @@ use docker_embed_tiny_http_service::serve_router;
 docker_embed! {
     name: Assets,
     context: "container",
-    out_dir: "prebuilt",
+    out_dir: "container-artifacts",
     assert_contains: ("index.html", "<div id=\"root\">"),
 }
 

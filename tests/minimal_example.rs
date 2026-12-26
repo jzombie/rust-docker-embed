@@ -8,7 +8,7 @@
 //! the macro (correctly) fails compilation without one. The fixture
 //! build also compiles the OxDock macro stack, so the first run can
 //! take a minute; subsequent runs reuse the fixture's own `target/`
-//! and OxDock's `prebuilt/` staging.
+//! and OxDock's `container-artifacts/` staging.
 
 use std::fs;
 use std::path::{Path, PathBuf};

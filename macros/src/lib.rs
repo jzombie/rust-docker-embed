@@ -38,6 +38,12 @@ use syn::{bracketed, parenthesized};
 /// never reaches the embedded asset table.
 const MARKER_FILE: &str = ".docker-embed-export";
 
+/// Default staging directory (`out_dir`) for the exported tree when
+/// `docker_embed!` omits it. The single definition of the name in
+/// code (proc-macro crates cannot export consts): docs, ignore
+/// lists, and package includes spell it out to match.
+const DEFAULT_OUT_DIR: &str = "container-artifacts";
+
 /// Largest context file registered for Cargo dep-info tracking. The
 /// dummy `include_bytes!` reads the file at compile time, so huge
 /// inputs stay fingerprint-only (still hashed whenever the expansion
@@ -713,7 +719,7 @@ struct MacroInput {
     name_seen: bool,
     /// Manifest-relative Docker build context directory. Required.
     context: Option<LitStr>,
-    /// OxDock staging directory (manifest-relative). Default `prebuilt`.
+    /// OxDock staging directory (manifest-relative). Default `DEFAULT_OUT_DIR`.
     out_dir: Option<LitStr>,
     /// Dockerfile path relative to `context`. Default `Dockerfile`.
     dockerfile: Option<LitStr>,
@@ -987,7 +993,7 @@ impl Normalized {
                 normalize_rel_path(&lit.value(), lit.span(), "out_dir")?,
                 lit.span(),
             ),
-            None => ("prebuilt".to_string(), context_lit.span()),
+            None => (DEFAULT_OUT_DIR.to_string(), context_lit.span()),
         };
 
         let dockerfile = match &input.dockerfile {
