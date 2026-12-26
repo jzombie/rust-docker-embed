@@ -101,7 +101,7 @@ order; duplicates and unknown fields are compile errors.
 | Field | Default | Meaning |
 |---|---|---|
 | `name` | `Assets` | Generated embedded-assets struct |
-| `context` | (required) | Manifest-relative Docker build context directory |
+| `context` | (required) | Manifest-relative Docker build context directory; `"."` is the crate root |
 | `out_dir` | `"prebuilt"` | Staging directory for the exported tree and its fingerprint hash, manifest-relative |
 | `dockerfile` | `"Dockerfile"` | Path relative to `context` |
 | `dest` | `"dist"` | Single-segment export directory name; Docker writes `.docker-embed/<dest>/` at the crate root (outside `context`), and assets are keyed `<dest>/…` in the binary |
@@ -160,6 +160,18 @@ Consequences worth knowing:
   or `target/` directory inside `context` changes the fingerprint
   whenever it changes. Note that `.dockerignore` only trims what is
   sent to Docker; it does not exclude paths from the fingerprint.
+- **Nested package directories are excluded.** A directory under
+  the context holding a `Cargo.toml` (a nested crate) is left out
+  of the fingerprint, matching cargo packaging, which excludes
+  nested crates from the published package: the packaged tree
+  therefore validates downstream. Editing files inside a nested
+  crate does not by itself re-run the Docker build; force one
+  with `OXDOCK_EMBED_FORCE_REBUILD=1` when it matters. The
+  fingerprint anchors are derived from the Dockerfile's own
+  COPY sources, expanded over the context tree minus entries
+  your `.gitignore`/`.dockerignore` excludes and nested package
+  directories, so the anchored set is the shipped input set in
+  both trees.
 - **Context changes are tracked two ways.** The macro emits
   dep-info references to tracked context files (edits re-run the
   expansion even with no `build.rs`), and the one-line `build.rs`

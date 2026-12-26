@@ -12,11 +12,15 @@
 # nothing else, WASM blob included) into the `.docker-embed/dist`
 # directory on the host, keyed `dist/...` in the binary. No
 # `docker run`, no `docker cp`, no container left behind. The build
-# context is this `container/` directory so the WASM stage can see
-# the Rust crates next to the frontend. The crates are real nested
-# crates with their own Cargo.toml (the contract crate is
-# published separately, see the example README); the workspace
-# root manifest is `workspace.toml`, copied into place below.
+# context is this `container/` directory (frontend, the WASM
+# client crate, + this file). The contract crate is a sibling
+# package outside it (`../chat-service-definition`) and reaches
+# the WASM stage as the additional build context `rust`
+# (`COPY --from=rust` below), supplied by `docker_embed!` via
+# `docker_args` and by the dev compose file via
+# `additional_contexts`; the WASM is compiled here, inside this
+# stage, from those local sources. The workspace root manifest
+# is `workspace.toml`, copied into place below.
 
 # --- Stage 1: build the Muxio WASM client with wasm-bindgen ----------
 FROM rust:1-slim-bookworm AS wasm-build
@@ -33,14 +37,14 @@ RUN apt-get update \
       | tar -xz -C /usr/local/bin --strip-components=1 --wildcards '*/wasm-bindgen'
 
 WORKDIR /src
-COPY service-definition ./service-definition
-COPY wasm-client ./wasm-client
+COPY --from=rust chat-service-definition ./chat-service-definition
+COPY wasm-client ./chat/container/wasm-client
 COPY workspace.toml ./Cargo.toml
 
-RUN cargo build --release --target wasm32-unknown-unknown -p hello-wasm-client \
+RUN cargo build --release --target wasm32-unknown-unknown -p docker-embed-chat-wasm-client \
  && wasm-bindgen --target web \
       --out-dir /out/wasm \
-      target/wasm32-unknown-unknown/release/hello_wasm_client.wasm
+      target/wasm32-unknown-unknown/release/docker_embed_chat_wasm_client.wasm
 
 # --- Stage 2: build the frontend (TypeScript + Vite) -----------------
 FROM node:22-alpine AS build

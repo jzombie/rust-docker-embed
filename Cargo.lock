@@ -490,10 +490,10 @@ dependencies = [
  "chrono",
  "clap",
  "docker-embed",
+ "docker-embed-chat-service-definition",
  "docker-embed-tiny-http-service",
  "futures-executor",
  "futures-util",
- "hello-service-definition",
  "muxio-rpc-service-caller",
  "muxio-rpc-service-endpoint",
  "muxio-sync-rpc-server",
@@ -504,11 +504,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "docker-embed-chat-service-definition"
+version = "0.1.0"
+dependencies = [
+ "bitcode",
+ "muxio-rpc-service",
+]
+
+[[package]]
+name = "docker-embed-chat-wasm-client"
+version = "0.1.0"
+dependencies = [
+ "docker-embed-chat-service-definition",
+ "js-sys",
+ "muxio-rpc-service-endpoint",
+ "muxio-wasm-rpc-client",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+]
+
+[[package]]
 name = "docker-embed-macros"
 version = "0.1.0-alpha"
 dependencies = [
  "proc-macro2",
  "quote",
+ "serde_json",
  "syn 2.0.119",
 ]
 
@@ -778,26 +799,6 @@ name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
-
-[[package]]
-name = "hello-service-definition"
-version = "0.1.0"
-dependencies = [
- "bitcode",
- "muxio-rpc-service",
-]
-
-[[package]]
-name = "hello-wasm-client"
-version = "0.1.0"
-dependencies = [
- "hello-service-definition",
- "js-sys",
- "muxio-rpc-service-endpoint",
- "muxio-wasm-rpc-client",
- "wasm-bindgen",
- "wasm-bindgen-futures",
-]
 
 [[package]]
 name = "http"

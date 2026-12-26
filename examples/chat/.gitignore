@@ -4,5 +4,4 @@
 /container/frontend/dist
 /container/frontend/src/wasm
 /container/wasm-client/target
-/container/service-definition/target
 /target

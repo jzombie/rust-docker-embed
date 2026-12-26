@@ -53,7 +53,11 @@ fn generate_tokens(norm: &Normalized) -> TokenStream2 {
         .iter()
         .map(|name| Ident::new(name, span))
         .collect();
-    let context_lit = lit(&norm.context);
+    let context_lit = lit(if norm.context.is_empty() {
+        "."
+    } else {
+        &norm.context
+    });
     let dest_lit = lit(&norm.dest);
     let dockerfile_lit = lit(&norm.dockerfile);
     let marker_lit = lit(MARKER_FILE);
@@ -74,18 +78,60 @@ fn generate_tokens(norm: &Normalized) -> TokenStream2 {
     // Only the artifact tree enters the snapshot. Docker exports to
     // `.docker-embed/<dest>` at the crate root, outside the context,
     // so the context tree stays pure inputs and no build output ever
-    // lands in it. The guarded-off anchor COPY exists only for
-    // OxDock's fingerprint walker, which tracks the literal head of
-    // its source (`<context>/`), so editing any Docker input re-runs
-    // this script; the real COPY sources the export dir via
-    // `$DIST_DIR`, templated so the walker does not also track
-    // previous build outputs (circular).
+    // lands in it. The guarded-off anchor COPYs exist only for
+    // OxDock's fingerprint walker, which tracks each literal COPY
+    // source, so editing any Docker input re-runs this script.
+    // Anchors are derived from the Dockerfile itself: every
+    // context-relative COPY/ADD source, expanded to the files it
+    // matches in the context tree, minus entries the project's
+    // ignore files exclude, nested package directories (cargo
+    // packaging drops them downstream), and the staging directory.
+    // The Dockerfile and ignore files ship verbatim, and the
+    // excluded paths are absent downstream, so the derived set
+    // (and the script, hence the fingerprint) is identical in dev
+    // and packaged trees. Plain literal sources track exact files;
+    // templated sources would collapse tracking to their parent
+    // directory. A Dockerfile with no parsable COPY sources falls
+    // back to the legacy whole-context anchor. The real COPY
+    // sources the export dir via `$DIST_DIR`, templated so the
+    // walker does not also track previous build outputs (circular).
     // COPY args are quoted template literals: bare template groups
     // fuse with neighbours in the walker's span-less reconstruction
     // (`{{ $DEST_SEGMENT }}{{ $DEST_SEGMENT }}` reads as one arg).
     let anchor_src_lit = lit(&format!("{}/{}", norm.context, "{{ $DEST_SEGMENT }}"));
     let plain_src_lit = lit("{{ $DIST_DIR }}");
     let dest_template_lit = lit("{{ $DEST_SEGMENT }}");
+
+    let anchor_steps: Vec<TokenStream2> =
+        match std::env::var_os("CARGO_MANIFEST_DIR").and_then(|md| {
+            let manifest_dir = PathBuf::from(md);
+            let context_abs = manifest_dir.join(&norm.context);
+            let dockerfile_abs = context_abs.join(&norm.dockerfile);
+            let skip_abs = manifest_dir.join(&norm.out_dir);
+            let ignores = IgnoreRules::load(&manifest_dir, &context_abs);
+            let files = fingerprint_files(&context_abs, &dockerfile_abs, &skip_abs, &ignores);
+            if files.is_empty() {
+                None
+            } else {
+                Some(files)
+            }
+        }) {
+            Some(files) => files
+                .iter()
+                .map(|rel| {
+                    let src_path = if norm.context.is_empty() {
+                        rel.clone()
+                    } else {
+                        format!("{}/{}", norm.context, rel)
+                    };
+                    let src = lit(&src_path);
+                    quote!([bool:false] COPY --from-workspace LOCAL #src #dest_template_lit;)
+                })
+                .collect(),
+            None => {
+                vec![quote!([bool:false] COPY --from-workspace LOCAL #anchor_src_lit #dest_template_lit;)]
+            }
+        };
 
     let fail_lit = lit(
         "docker not found on PATH: install Docker Desktop or Docker Engine (and start it), then rebuild",
@@ -159,7 +205,7 @@ fn generate_tokens(norm: &Normalized) -> TokenStream2 {
         WRITE "{{ $DIST_DIR }}/{{ $MARKER_FILE }}" #marker_write_lit;
 
         WORKSPACE SNAPSHOT;
-        [bool:false] COPY --from-workspace LOCAL #anchor_src_lit #dest_template_lit;
+        #(#anchor_steps)*
         COPY --from-workspace LOCAL #plain_src_lit #dest_template_lit;
         REMOVE "{{ $DEST_SEGMENT }}/{{ $MARKER_FILE }}";
         FOR $file : STRING, $needle : STRING IN $ASSERTS {
@@ -230,8 +276,9 @@ fn tracked_inputs_tokens(norm: &Normalized, name: &Ident) -> TokenStream2 {
 fn tracked_inputs_in(norm: &Normalized, name: &Ident, manifest_dir: &Path) -> TokenStream2 {
     let context_dir = manifest_dir.join(&norm.context);
     let out_dir_abs = manifest_dir.join(&norm.out_dir);
+    let ignores = IgnoreRules::load(manifest_dir, &context_dir);
     let mut files = Vec::new();
-    collect_context_files(&context_dir, &out_dir_abs, &mut files);
+    collect_context_files(&context_dir, &out_dir_abs, &ignores, &mut files);
     files.sort();
     let span = Span::call_site();
     let refs: Vec<TokenStream2> = files
@@ -254,7 +301,12 @@ fn tracked_inputs_in(norm: &Normalized, name: &Ident, manifest_dir: &Path) -> To
     }
 }
 
-fn collect_context_files(dir: &Path, skip_abs: &Path, out: &mut Vec<PathBuf>) {
+fn collect_context_files(
+    dir: &Path,
+    skip_abs: &Path,
+    ignores: &IgnoreRules,
+    out: &mut Vec<PathBuf>,
+) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
@@ -266,18 +318,392 @@ fn collect_context_files(dir: &Path, skip_abs: &Path, out: &mut Vec<PathBuf>) {
             continue;
         };
         if metadata.is_dir() {
-            let clutter = matches!(
-                entry.file_name().to_str(),
-                Some("node_modules" | "target" | ".git" | ".docker-embed")
-            );
-            if clutter || path == skip_abs {
+            if path == skip_abs || ignores.is_ignored(&path, true) {
                 continue;
             }
-            collect_context_files(&path, skip_abs, out);
-        } else if metadata.is_file() && metadata.len() <= MAX_TRACKED_FILE_BYTES {
+            collect_context_files(&path, skip_abs, ignores, out);
+        } else if metadata.is_file()
+            && metadata.len() <= MAX_TRACKED_FILE_BYTES
+            && !ignores.is_ignored(&path, false)
+        {
             out.push(path);
         }
     }
+}
+
+/// True when `dir` holds a `Cargo.toml`: a nested package cargo
+/// packaging excludes from the published crate.
+fn is_nested_package_dir(dir: &Path) -> bool {
+    dir.join("Cargo.toml").is_file()
+}
+
+/// Exclusions declared by the project itself, loaded from the
+/// ignore files present at the manifest and context roots.
+/// Files are discovered by listing those roots, not enumerated:
+/// what counts as build output is whatever the project already
+/// declares ignored.
+struct IgnoreRules {
+    files: Vec<(PathBuf, Vec<IgnorePattern>)>,
+}
+
+struct IgnorePattern {
+    negated: bool,
+    dir_only: bool,
+    anchored: bool,
+    segments: Vec<String>,
+}
+
+impl IgnoreRules {
+    fn load(manifest_dir: &Path, context_dir: &Path) -> Self {
+        let mut files = Vec::new();
+        let mut bases: Vec<&Path> = Vec::new();
+        for base in [manifest_dir, context_dir] {
+            if !bases.contains(&base) {
+                bases.push(base);
+            }
+        }
+        for base in bases {
+            let Ok(entries) = std::fs::read_dir(base) else {
+                continue;
+            };
+            let mut paths: Vec<PathBuf> = entries
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|path| path.is_file())
+                .collect();
+            paths.sort();
+            for path in paths {
+                let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+                    continue;
+                };
+                if !name.ends_with("ignore") {
+                    continue;
+                }
+                let Ok(text) = std::fs::read_to_string(&path) else {
+                    continue;
+                };
+                let patterns = text.lines().filter_map(parse_ignore_line).collect();
+                files.push((base.to_path_buf(), patterns));
+            }
+        }
+        IgnoreRules { files }
+    }
+
+    fn is_ignored(&self, path: &Path, is_dir: bool) -> bool {
+        let mut ignored = false;
+        for (base, patterns) in &self.files {
+            let Ok(rel) = path.strip_prefix(base) else {
+                continue;
+            };
+            if rel.as_os_str().is_empty() {
+                continue;
+            }
+            let segs: Vec<String> = rel
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                .collect();
+            for pattern in patterns {
+                if pattern_matches(pattern, &segs, is_dir) {
+                    ignored = !pattern.negated;
+                }
+            }
+        }
+        ignored
+    }
+}
+
+fn parse_ignore_line(raw: &str) -> Option<IgnorePattern> {
+    let mut line = raw.trim_end().to_string();
+    if line.is_empty() || line.starts_with('#') {
+        return None;
+    }
+    let mut negated = false;
+    if let Some(rest) = line.strip_prefix("\\#").or_else(|| line.strip_prefix("\\!")) {
+        line = rest.to_string();
+    } else if let Some(rest) = line.strip_prefix('!') {
+        negated = true;
+        line = rest.to_string();
+    }
+    let dir_only = line.ends_with('/');
+    let body = line.trim_end_matches('/');
+    let anchored = body.starts_with('/') || body.chars().skip(1).any(|c| c == '/');
+    let segments: Vec<String> = body
+        .trim_matches('/')
+        .split('/')
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect();
+    if segments.is_empty() {
+        return None;
+    }
+    Some(IgnorePattern {
+        negated,
+        dir_only,
+        anchored,
+        segments,
+    })
+}
+
+/// True when `pattern` matches `segs` itself or any parent
+/// directory of it (excluding a directory excludes its contents).
+fn pattern_matches(pattern: &IgnorePattern, segs: &[String], is_dir: bool) -> bool {
+    for end in 1..=segs.len() {
+        let matched_is_dir = end < segs.len() || is_dir;
+        if pattern.dir_only && !matched_is_dir {
+            continue;
+        }
+        let prefix = &segs[..end];
+        let hit = if pattern.anchored {
+            segments_match(&pattern.segments, prefix)
+        } else {
+            // Single-segment patterns match a name at any depth.
+            segments_match(&pattern.segments, &prefix[prefix.len() - 1..])
+        };
+        if hit {
+            return true;
+        }
+    }
+    false
+}
+
+fn segments_match(pattern: &[String], segs: &[String]) -> bool {
+    if pattern.is_empty() {
+        return segs.is_empty();
+    }
+    if pattern[0] == "**" {
+        return (0..=segs.len()).any(|skip| segments_match(&pattern[1..], &segs[skip..]));
+    }
+    if segs.is_empty() {
+        return false;
+    }
+    segment_match(&pattern[0], &segs[0]) && segments_match(&pattern[1..], &segs[1..])
+}
+
+/// Glob match within one path segment: `*` and `?` only.
+fn segment_match(pattern: &str, text: &str) -> bool {
+    let p: Vec<char> = pattern.chars().collect();
+    let t: Vec<char> = text.chars().collect();
+    let (mut pi, mut ti) = (0, 0);
+    let (mut star, mut retry) = (usize::MAX, 0);
+    while ti < t.len() {
+        if pi < p.len() && (p[pi] == '?' || p[pi] == t[ti]) {
+            pi += 1;
+            ti += 1;
+        } else if pi < p.len() && p[pi] == '*' {
+            star = pi;
+            retry = ti;
+            pi += 1;
+        } else if star != usize::MAX {
+            pi = star + 1;
+            retry += 1;
+            ti = retry;
+        } else {
+            return false;
+        }
+    }
+    while pi < p.len() && p[pi] == '*' {
+        pi += 1;
+    }
+    pi == p.len()
+}
+
+/// Files to anchor the fingerprint on, relative to the context:
+/// every file the Dockerfile copies from the context, minus
+/// entries the project's ignore files exclude, nested package
+/// directories, and `skip_abs` (the staging directory). The
+/// excluded paths are absent from a packaged tree, so the result
+/// is the same set a downstream build derives.
+fn fingerprint_files(
+    context_abs: &Path,
+    dockerfile_abs: &Path,
+    skip_abs: &Path,
+    ignores: &IgnoreRules,
+) -> Vec<String> {
+    let sources = dockerfile_copy_sources(dockerfile_abs);
+    if sources.is_empty() {
+        return Vec::new();
+    }
+    let mut candidates = Vec::new();
+    collect_candidate_files(context_abs, skip_abs, ignores, "", &mut candidates);
+    candidates.retain(|rel| sources.iter().any(|source| source_matches(source, rel)));
+    candidates.sort();
+    candidates.dedup();
+    candidates
+}
+
+fn collect_candidate_files(
+    dir: &Path,
+    skip_abs: &Path,
+    ignores: &IgnoreRules,
+    rel: &str,
+    out: &mut Vec<String>,
+) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut entries: Vec<_> = entries.flatten().collect();
+    entries.sort_by_key(|entry| entry.file_name());
+    for entry in entries {
+        let Some(name) = entry.file_name().to_str().map(str::to_string) else {
+            continue;
+        };
+        let path = entry.path();
+        if path == skip_abs {
+            continue;
+        }
+        let rel_path = if rel.is_empty() {
+            name
+        } else {
+            format!("{rel}/{name}")
+        };
+        if path.is_dir() {
+            if ignores.is_ignored(&path, true) || is_nested_package_dir(&path) {
+                continue;
+            }
+            collect_candidate_files(&path, skip_abs, ignores, &rel_path, out);
+        } else if path.is_file() && !ignores.is_ignored(&path, false) {
+            out.push(rel_path);
+        }
+    }
+}
+
+/// Context-relative sources of every COPY/ADD in the Dockerfile
+/// that reads from the build context (no `--from`). Shell and
+/// JSON-array forms, flags, and line continuations are handled.
+fn dockerfile_copy_sources(dockerfile: &Path) -> Vec<String> {
+    let Ok(text) = std::fs::read_to_string(dockerfile) else {
+        return Vec::new();
+    };
+    let mut sources = Vec::new();
+    let mut logical = String::new();
+    for raw in text.lines() {
+        let line = raw.trim_end();
+        if let Some(stripped) = line.strip_suffix('\\') {
+            logical.push_str(stripped);
+            logical.push(' ');
+            continue;
+        }
+        logical.push_str(line);
+        let instruction = logical.trim().to_string();
+        logical.clear();
+        if instruction.is_empty() || instruction.starts_with('#') {
+            continue;
+        }
+        let mut words = instruction.splitn(2, |c: char| c.is_whitespace());
+        let Some(keyword) = words.next() else {
+            continue;
+        };
+        if !keyword.eq_ignore_ascii_case("COPY") && !keyword.eq_ignore_ascii_case("ADD") {
+            continue;
+        }
+        let Some(rest) = words.next() else {
+            continue;
+        };
+        if let Some(mut parsed) = parse_copy_sources(rest) {
+            sources.append(&mut parsed);
+        }
+    }
+    sources
+}
+
+fn parse_copy_sources(rest: &str) -> Option<Vec<String>> {
+    let mut rest = rest.trim();
+    while let Some(stripped) = rest.strip_prefix("--") {
+        let flag_len = stripped
+            .find(|c: char| c.is_whitespace())
+            .map(|idx| idx + 2)
+            .unwrap_or(rest.len());
+        let flag = &rest[..flag_len];
+        if flag.starts_with("--from=") || flag == "--from" {
+            return None;
+        }
+        rest = rest[flag_len..].trim_start();
+        if rest.is_empty() {
+            return None;
+        }
+    }
+    let tokens = if rest.starts_with('[') {
+        parse_json_string_array(rest)?
+    } else {
+        tokenize_shell(rest)
+    };
+    if tokens.len() < 2 {
+        return None;
+    }
+    let sources: Vec<String> = tokens[..tokens.len() - 1]
+        .iter()
+        .filter(|token| !token.starts_with("<<"))
+        .map(|token| token.trim_end_matches('/').to_string())
+        .filter(|token| !token.is_empty())
+        .collect();
+    if sources.is_empty() {
+        None
+    } else {
+        Some(sources)
+    }
+}
+
+fn tokenize_shell(text: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        match quote {
+            Some(q) => {
+                if c == q {
+                    quote = None;
+                } else if c == '\\' && q == '"' {
+                    if let Some(escaped) = chars.next() {
+                        current.push(escaped);
+                    }
+                } else {
+                    current.push(c);
+                }
+            }
+            None => {
+                if c == '"' || c == '\'' {
+                    quote = Some(c);
+                } else if c == '\\' {
+                    if let Some(escaped) = chars.next() {
+                        current.push(escaped);
+                    }
+                } else if c.is_whitespace() {
+                    if !current.is_empty() {
+                        tokens.push(std::mem::take(&mut current));
+                    }
+                } else {
+                    current.push(c);
+                }
+            }
+        }
+    }
+    if !current.is_empty() {
+        tokens.push(current);
+    }
+    tokens
+}
+
+fn parse_json_string_array(text: &str) -> Option<Vec<String>> {
+    serde_json::from_str(text).ok()
+}
+
+/// True when the context-relative `source` (a COPY operand, glob
+/// allowed) covers the file at `rel`.
+fn source_matches(source: &str, rel: &str) -> bool {
+    let source = source.trim_end_matches('/');
+    if source.is_empty() || source == "." {
+        return true;
+    }
+    if source.starts_with('/') || source.split('/').any(|segment| segment == "..") {
+        return false;
+    }
+    if source.contains(['*', '?', '[']) {
+        let pattern: Vec<String> = source.split('/').map(str::to_string).collect();
+        let rel_segs: Vec<String> = rel.split('/').map(str::to_string).collect();
+        return (1..=rel_segs.len()).any(|end| segments_match(&pattern, &rel_segs[..end]));
+    }
+    rel == source || rel.starts_with(&format!("{source}/"))
 }
 
 /// Parsed `docker_embed!` invocation. Fields may appear in any order,
@@ -549,7 +975,13 @@ struct Normalized {
 impl Normalized {
     fn validate(input: &MacroInput) -> syn::Result<Self> {
         let context_lit = input.context.as_ref().expect("parser requires context");
-        let context = normalize_rel_path(&context_lit.value(), context_lit.span(), "context")?;
+        // `.` names the crate root itself: the empty normalized
+        // path joins back to the manifest directory everywhere.
+        let context = if context_lit.value().trim_end_matches('/') == "." {
+            String::new()
+        } else {
+            normalize_rel_path(&context_lit.value(), context_lit.span(), "context")?
+        };
 
         let (out_dir, _out_span) = match &input.out_dir {
             Some(lit) => (
@@ -1009,7 +1441,7 @@ mod tests {
     }
 
     #[test]
-    fn tracked_inputs_cover_context_but_skip_clutter() {
+    fn tracked_inputs_cover_context_but_skip_ignored() {
         let root =
             std::env::temp_dir().join(format!("docker-embed-track-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -1024,6 +1456,7 @@ mod tests {
             vec![0u8; (MAX_TRACKED_FILE_BYTES + 1) as usize],
         )
         .expect("write huge");
+        std::fs::write(root.join(".gitignore"), "node_modules\n").expect("write gitignore");
 
         let parsed = parse(r#"context: "container""#);
         let norm = Normalized::validate(&parsed).expect("validate");
@@ -1065,5 +1498,66 @@ mod tests {
     fn defaults_name_to_assets() {
         let script = script_for(r#"context: "container""#);
         assert!(has(&script, "-docker-embed-assets\""), "{script}");
+    }
+
+    #[test]
+    fn fingerprint_files_come_from_dockerfile_copy_sources() {
+        use std::fs;
+        let base = std::env::temp_dir().join(format!(
+            "docker-embed-fingerprint-files-test-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&base);
+        for rel in [
+            "frontend/a.txt",
+            "frontend/node_modules/big.txt",
+            "frontend/staging/y",
+            "nested/Cargo.toml",
+            "nested/src/lib.rs",
+            "rust/notes.txt",
+            "single.txt",
+            "notes.txt",
+            "extra.txt",
+            "unreferenced.txt",
+        ] {
+            let path = base.join(rel);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, "x").unwrap();
+        }
+        fs::write(base.join(".gitignore"), "node_modules\n").unwrap();
+        fs::write(
+            base.join("Dockerfile"),
+            "FROM scratch AS other\n\
+             COPY frontend .\n\
+             COPY --from=other ignored.bin /x\n\
+             COPY [\"single.txt\", \"/y\"]\n\
+             COPY notes.txt \\\n\
+                  extra.txt /z\n\
+             ADD rust/notes.txt /w\n\
+             COPY nested /n\n",
+        )
+        .unwrap();
+        let skip = base.join("frontend/staging");
+        let ignores = IgnoreRules::load(&base, &base);
+        let files = fingerprint_files(&base, &base.join("Dockerfile"), &skip, &ignores);
+        let _ = fs::remove_dir_all(&base);
+        assert_eq!(
+            files,
+            [
+                "extra.txt",
+                "frontend/a.txt",
+                "notes.txt",
+                "rust/notes.txt",
+                "single.txt"
+            ]
+        );
+    }
+
+    #[test]
+    fn dot_context_normalizes_to_crate_root() {
+        let input = parse(r#"context: ".", dockerfile: "container/Dockerfile""#);
+        let norm = Normalized::validate(&input).expect("dot context validates");
+        assert_eq!(norm.context, "");
+        assert_eq!(norm.dockerfile, "container/Dockerfile");
     }
 }

@@ -29,7 +29,7 @@
 //! a Rust/WASM client (built by the Dockerfile's WASM stage and
 //! embedded alongside the page) opens a WebSocket to `/rpc`,
 //! where the sync Muxio server (`muxio-sync-rpc-server`) dispatches
-//! calls defined in `container/service-definition`. It's a chat
+//! calls defined in `examples/chat-service-definition`. It's a chat
 //! room: messages sent in one browser are pushed to every other
 //! connected browser via server-to-client Muxio RPC calls, live.
 //!
@@ -61,7 +61,8 @@ use axum::{
 use clap::Parser;
 use futures_executor::block_on as futures_block_on;
 use futures_util::{SinkExt, StreamExt};
-use hello_service_definition::{
+
+use docker_embed_chat_service_definition::{
     ChatMessage, ChatMessageNotification, GenerateUsername, GetRecentMessages,
     RpcMethodPrebuffered, SendChatMessage, SetTyping, TypingChanged,
 };
@@ -78,6 +79,11 @@ use muxio_sync_rpc_server::RpcSyncServer;
 docker_embed::docker_embed! {
     name: SiteAssets,
     context: "container",
+    // The sibling contract crate (../chat-service-definition)
+    // sits outside the context; supply its parent directory as
+    // the additional build context the WASM stage's
+    // `COPY --from=rust` reads.
+    docker_args: ["--build-context", "rust=.."],
     assert_contains: ("index.html", "<div id=\"root\">"),
 }
 

@@ -1,5 +1,5 @@
 [package]
-name = "hello-service-definition"
+name = "docker-embed-chat-service-definition"
 version = "0.1.0"
 edition = "2024"
 description = "Shared Muxio RPC contract between the Rust binary (server) and the WASM frontend client"

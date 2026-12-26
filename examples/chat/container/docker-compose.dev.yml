@@ -14,7 +14,7 @@
 #
 # The named volume is initialized from the image on first use. If you
 # change the Rust WASM client (container/wasm-client or
-# container/service-definition), refresh it with
+# ../chat-service-definition), refresh it with
 # `docker compose -f container/docker-compose.dev.yml -p docker-embed-chat-example-dev down -v`
 # (this also drops the node_modules volume; it reinstalls on next up).
 #
@@ -30,6 +30,8 @@ services:
       context: .
       dockerfile: Dockerfile
       target: build
+      additional_contexts:
+        - rust=../..
     command: ["npm", "run", "dev", "--", "--host", "0.0.0.0", "--port", "5173", "--strictPort"]
     environment:
       VITE_USE_POLLING: "1"

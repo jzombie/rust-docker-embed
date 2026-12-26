@@ -13,7 +13,7 @@ docker-embed.workspace = true
 docker-embed-tiny-http-service.workspace = true
 futures-executor = "0.3"
 futures-util = "0.3"
-hello-service-definition = { path = "container/service-definition", version = "0.1.0" }
+docker-embed-chat-service-definition = { path = "../chat-service-definition", version = "0.1.0" }
 muxio-rpc-service-caller = "=0.17.5-alpha"
 muxio-rpc-service-endpoint = "=0.17.5-alpha"
 muxio-sync-rpc-server = "=0.17.5-alpha"
