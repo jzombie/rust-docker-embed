@@ -1,5 +1,7 @@
 # {{ $ctx.name }}
 
+{{ $files.shared.header }}
+
 A small stdlib HTTP app (`container/app.py`) run by a CPython
 interpreter embedded in the binary by
 `docker-embed-python-interpreter-service`. This example embeds
@@ -51,3 +53,5 @@ python-build-standalone release.
   example Flask) layer a site-packages tree via `PYTHONPATH`,
   or change the service's container to pip-install into the
   embedded tree.
+
+{{ $files.shared.footer }}

@@ -1,5 +1,7 @@
 # {{ $ctx.name }}
 
+{{ $files.shared.header }}
+
 The shared toolbox of third-party crates for the
 [docker-embed service crates](../services/): axum, tokio, the
 Muxio crates, clap, and friends, each behind an opt-in feature.
@@ -37,3 +39,5 @@ dependency itself.
 The core `docker-embed` crate does not depend on this crate at
 all: embedding stays free of axum/tokio/clap weight unless you
 opt into a service that needs them.
+
+{{ $files.shared.footer }}

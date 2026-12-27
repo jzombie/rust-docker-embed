@@ -1,5 +1,7 @@
 # {{ $ctx.name }}
 
+{{ $files.shared.header }}
+
 The smallest possible `docker-embed` program: a Dockerfile that
 copies two text files, embedded into a Rust binary at compile
 time. Start here.
@@ -58,3 +60,5 @@ and run again: Docker is skipped and the staged files are reused.
 
 The [main README](../../README.md) explains the full flow,
 including serving the embedded files over HTTP.
+
+{{ $files.shared.footer }}

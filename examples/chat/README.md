@@ -1,5 +1,7 @@
 # docker-embed-chat-example
 
+> Part of the docker-embed workspace.
+
 A chat app in one Rust binary: a React frontend talks to the
 Rust server in the same binary over a WebSocket. Open it in two
 browser windows: messages (and typing notices) appear live in the
@@ -108,3 +110,7 @@ clone regenerates the tree with Docker on first build.
   binary so the WASM client rebuilds.
 - **Browser didn't open** — the URL is printed first; that's the
   address to visit.
+
+## License
+
+`docker-embed-chat-example` is distributed under the terms of the Apache License (Version 2.0).

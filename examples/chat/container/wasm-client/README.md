@@ -1,5 +1,7 @@
 # docker-embed-chat-wasm-client
 
+> Part of the docker-embed workspace.
+
 The browser-side half of the [chat example](../../README.md),
 written in Rust and compiled to WebAssembly inside Docker: it
 makes the RPC calls defined by
@@ -18,3 +20,7 @@ lives inside the Docker build context and is compiled by the
 container from these local sources on the way to the embedded
 frontend. See the [chat README](../../README.md) for the whole
 picture.
+
+## License
+
+`docker-embed-chat-wasm-client` is distributed under the terms of the Apache License (Version 2.0).

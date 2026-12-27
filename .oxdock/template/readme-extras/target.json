@@ -5,7 +5,11 @@
       "out": "extras/README.md",
       "values": ".oxdock/template/readme-extras/values.json",
       "template": ".oxdock/template/readme-extras/README.md.tmpl",
-      "fragments": {}
+      "fragments": {
+        "shared": [
+          ".oxdock/template/shared/*"
+        ]
+      }
     }
   ]
 }

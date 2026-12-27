@@ -1,5 +1,7 @@
 # docker-embed-python-example
 
+> Part of the docker-embed workspace.
+
 A small stdlib HTTP app (`container/app.py`) run by a CPython
 interpreter embedded in the binary by
 `docker-embed-python-interpreter-service`. This example embeds
@@ -51,3 +53,7 @@ python-build-standalone release.
   example Flask) layer a site-packages tree via `PYTHONPATH`,
   or change the service's container to pip-install into the
   embedded tree.
+
+## License
+
+`docker-embed-python-example` is distributed under the terms of the Apache License (Version 2.0).

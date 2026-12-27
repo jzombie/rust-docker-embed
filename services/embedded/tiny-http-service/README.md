@@ -1,5 +1,7 @@
 # docker-embed-tiny-http-service
 
+> Part of the docker-embed workspace.
+
 Serve files embedded by [`docker-embed`](../../../) over HTTP, in
 one call.
 
@@ -52,3 +54,7 @@ generated accessor's `iter`/`get`.
   [`docker-embed-vite-dev-service`](../../dev/vite-dev-service/README.md).
 - **Outgrow it?** Drop down to axum directly with your own
   handler; the files still come from the same generated `get`.
+
+## License
+
+`docker-embed-tiny-http-service` is distributed under the terms of the Apache License (Version 2.0).

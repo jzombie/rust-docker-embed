@@ -213,3 +213,7 @@ locally.
 ```sh
 cargo test            # unit tests + e2e fixture (skips without Docker)
 ```
+
+## License
+
+`docker-embed` is distributed under the terms of the Apache License (Version 2.0).

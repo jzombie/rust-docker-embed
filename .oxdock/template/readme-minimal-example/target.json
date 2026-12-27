@@ -5,7 +5,11 @@
       "out": "examples/minimal/README.md",
       "values": ".oxdock/template/readme-minimal-example/values.json",
       "template": ".oxdock/template/readme-minimal-example/README.md.tmpl",
-      "fragments": {}
+      "fragments": {
+        "shared": [
+          ".oxdock/template/shared/*"
+        ]
+      }
     }
   ]
 }

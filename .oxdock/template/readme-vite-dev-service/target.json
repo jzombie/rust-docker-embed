@@ -5,7 +5,11 @@
       "out": "services/dev/vite-dev-service/README.md",
       "values": ".oxdock/template/readme-vite-dev-service/values.json",
       "template": ".oxdock/template/readme-vite-dev-service/README.md.tmpl",
-      "fragments": {}
+      "fragments": {
+        "shared": [
+          ".oxdock/template/shared/*"
+        ]
+      }
     }
   ]
 }

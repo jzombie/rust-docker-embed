@@ -1,5 +1,7 @@
 # {{ $ctx.name }}
 
+{{ $files.shared.header }}
+
 The shared chat RPC contract for the
 [chat example](../README.md): the list of methods the browser and
 the Rust binary call on each other, with their request/response
@@ -19,3 +21,5 @@ write an equivalent crate of your own for a real app: same
 shape, your methods. See the
 [chat README](../README.md#how-the-pieces-fit-together) for how
 it connects to the rest.
+
+{{ $files.shared.footer }}

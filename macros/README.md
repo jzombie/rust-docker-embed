@@ -1,5 +1,7 @@
 # docker-embed-macros
 
+> Part of the docker-embed workspace.
+
 The proc-macro implementation behind `docker_embed!`.
 
 **You never depend on this crate directly.** The
@@ -23,3 +25,7 @@ skip Docker, and generates the `Assets` struct whose `get`/`iter`
 methods return the embedded files. See the
 [main README](../README.md) for the user-facing story and the
 full field list.
+
+## License
+
+`docker-embed-macros` is distributed under the terms of the Apache License (Version 2.0).

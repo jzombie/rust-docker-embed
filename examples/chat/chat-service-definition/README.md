@@ -1,5 +1,7 @@
 # docker-embed-chat-example-service-definition
 
+> Part of the docker-embed workspace.
+
 The shared chat RPC contract for the
 [chat example](../README.md): the list of methods the browser and
 the Rust binary call on each other, with their request/response
@@ -19,3 +21,7 @@ write an equivalent crate of your own for a real app: same
 shape, your methods. See the
 [chat README](../README.md#how-the-pieces-fit-together) for how
 it connects to the rest.
+
+## License
+
+`docker-embed-chat-example-service-definition` is distributed under the terms of the Apache License (Version 2.0).

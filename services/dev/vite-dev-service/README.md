@@ -1,5 +1,7 @@
 # docker-embed-vite-dev-service
 
+> Part of the docker-embed workspace.
+
 Live-reload development for Vite apps embedded with
 `docker-embed`: in debug builds, run the Vite dev server in
 Docker and proxy to it; in release builds, serve the embedded
@@ -50,3 +52,7 @@ proxy fallback to `127.0.0.1:5173` under your own routes. The
 [Vite examples](../../../examples/vite-react/README.md) are complete
 working versions; this crate owns only the container lifecycle,
 all HTTP serving stays with tiny-http-service.
+
+## License
+
+`docker-embed-vite-dev-service` is distributed under the terms of the Apache License (Version 2.0).

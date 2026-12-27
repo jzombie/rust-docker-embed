@@ -1,5 +1,7 @@
 # {{ $ctx.name }}
 
+{{ $files.shared.header }}
+
 An embedded Python interpreter for your Rust binary.
 
 This crate embeds the interpreter itself: at compile time its
@@ -57,3 +59,5 @@ to the script as-is.
   `container-artifacts/<triple>` trees force-included like other
   embeds (see the main README's publishing section); the
   tarball is too large for a plain git commit workflow.
+
+{{ $files.shared.footer }}

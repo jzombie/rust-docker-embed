@@ -1,5 +1,7 @@
 # docker-embed-minimal-example
 
+> Part of the docker-embed workspace.
+
 The smallest possible `docker-embed` program: a Dockerfile that
 copies two text files, embedded into a Rust binary at compile
 time. Start here.
@@ -58,3 +60,7 @@ and run again: Docker is skipped and the staged files are reused.
 
 The [main README](../../README.md) explains the full flow,
 including serving the embedded files over HTTP.
+
+## License
+
+`docker-embed-minimal-example` is distributed under the terms of the Apache License (Version 2.0).

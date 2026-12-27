@@ -1,5 +1,7 @@
 # {{ $ctx.name }}
 
+{{ $files.shared.header }}
+
 A React + TypeScript app, built inside Docker and served from a
 single Rust binary. No Node.js needed on your machine, in either
 mode.
@@ -41,3 +43,5 @@ example stays small: [`docker-embed-tiny-http-service`](../../services/embedded/
 serves and proxies, [`docker-embed-vite-dev-service`](../../services/dev/vite-dev-service/README.md)
 runs the dev container. `--dev-port` overrides the host port the
 dev server is published on in debug mode.
+
+{{ $files.shared.footer }}

@@ -77,6 +77,7 @@ FOR $member: STRING IN $members {
 LET $manifest: MAP<ANY> = LOAD_TOML("Cargo.toml")
 LET $version: STRING = $manifest.workspace.package.version
 LET $oxdock_version: STRING = $manifest.workspace.dependencies.oxdock.version
+LET $workspace: STRING = $manifest.package.name
 
 LET $python_src: STRING = READ "services/embedded/python-interpreter-service/src/lib.rs"
 LET $python_lines: LIST<STRING> = TEXT_SPLIT($python_src, "\n")
@@ -121,14 +122,16 @@ TYPE GLOBAL_VALUES = MAP<
   oxdock_version: STRING,
   python_build: STRING,
   python_version: STRING,
-  version: STRING
+  version: STRING,
+  workspace: STRING
 >
 LET $values: GLOBAL_VALUES = {
   default_dev_port: $default_dev_port,
   oxdock_version: $oxdock_version,
   python_build: $python_build,
   python_version: $python_version,
-  version: $version
+  version: $version,
+  workspace: $workspace
 }
 LET $json: STRING = TO_JSON($values)
 WRITE ".oxdock/template/_global/values.json" $json

@@ -1,5 +1,7 @@
 # docker-embed-muxio-ws-service
 
+> Part of the docker-embed workspace.
+
 [Muxio](https://github.com/jzombie/rust-muxio) RPC over a WebSocket, for talking from a browser (or any
 WebSocket client) to Rust code running in the same binary.
 
@@ -52,3 +54,7 @@ to reach every connected client except the sender's own.
 Dependencies (axum, tokio, the Muxio crates) come from
 [`docker-embed-extras`](../../../extras/README.md) behind its
 `muxio-ws` feature, so services never pin them individually.
+
+## License
+
+`docker-embed-muxio-ws-service` is distributed under the terms of the Apache License (Version 2.0).

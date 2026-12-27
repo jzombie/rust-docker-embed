@@ -1,5 +1,7 @@
 # docker-embed-python-interpreter-service
 
+> Part of the docker-embed workspace.
+
 An embedded Python interpreter for your Rust binary.
 
 This crate embeds the interpreter itself: at compile time its
@@ -57,3 +59,7 @@ to the script as-is.
   `container-artifacts/<triple>` trees force-included like other
   embeds (see the main README's publishing section); the
   tarball is too large for a plain git commit workflow.
+
+## License
+
+`docker-embed-python-interpreter-service` is distributed under the terms of the Apache License (Version 2.0).

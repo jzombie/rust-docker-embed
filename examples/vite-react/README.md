@@ -1,5 +1,7 @@
 # docker-embed-vite-react-example
 
+> Part of the docker-embed workspace.
+
 A React + TypeScript app, built inside Docker and served from a
 single Rust binary. No Node.js needed on your machine, in either
 mode.
@@ -41,3 +43,7 @@ example stays small: [`docker-embed-tiny-http-service`](../../services/embedded/
 serves and proxies, [`docker-embed-vite-dev-service`](../../services/dev/vite-dev-service/README.md)
 runs the dev container. `--dev-port` overrides the host port the
 dev server is published on in debug mode.
+
+## License
+
+`docker-embed-vite-react-example` is distributed under the terms of the Apache License (Version 2.0).
