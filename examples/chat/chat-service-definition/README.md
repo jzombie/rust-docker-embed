@@ -1,5 +1,6 @@
 # docker-embed-chat-example-service-definition
 
+> [!WARNING]
 > **Early alpha:** This project is under active development, and
 > documentation may be incomplete or incorrect. It is being published
 > early to test the CI and release pipeline, which may not yet be
