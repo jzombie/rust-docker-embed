@@ -1,5 +1,10 @@
 # docker-embed-muxio-ws-service
 
+> **Early alpha:** This project is under active development, and
+> documentation may be incomplete or incorrect. It is being published
+> early to test the CI and release pipeline, which may not yet be
+> fully operational.
+>
 > Part of the [docker-embed](https://github.com/jzombie/rust-docker-embed) workspace.
 
 [Muxio](https://github.com/jzombie/rust-muxio) RPC over a WebSocket, for talking from a browser (or any

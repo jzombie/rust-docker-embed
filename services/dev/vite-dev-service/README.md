@@ -1,5 +1,10 @@
 # docker-embed-vite-dev-service
 
+> **Early alpha:** This project is under active development, and
+> documentation may be incomplete or incorrect. It is being published
+> early to test the CI and release pipeline, which may not yet be
+> fully operational.
+>
 > Part of the [docker-embed](https://github.com/jzombie/rust-docker-embed) workspace.
 
 Live-reload development for Vite apps embedded with

@@ -1,5 +1,10 @@
 # docker-embed-chat-example-service-definition
 
+> **Early alpha:** This project is under active development, and
+> documentation may be incomplete or incorrect. It is being published
+> early to test the CI and release pipeline, which may not yet be
+> fully operational.
+>
 > Part of the [docker-embed](https://github.com/jzombie/rust-docker-embed) workspace.
 
 The shared chat RPC contract for the
