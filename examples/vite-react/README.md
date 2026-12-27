@@ -1,4 +1,4 @@
-# vite-react example
+# docker-embed-vite-react-example
 
 A React + TypeScript app, built inside Docker and served from a
 single Rust binary. No Node.js needed on your machine, in either

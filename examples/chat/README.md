@@ -1,4 +1,4 @@
-# Chat example
+# docker-embed-chat-example
 
 A chat app in one Rust binary: a React frontend talks to the
 Rust server in the same binary over a WebSocket. Open it in two

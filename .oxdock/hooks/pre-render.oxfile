@@ -6,6 +6,11 @@
 #   python_version, python_build: the PYTHON_VERSION /
 #     PYTHON_BUILD build args in the python interpreter service.
 #   default_dev_port: DEFAULT_DEV_PORT in the vite dev service.
+# It also regenerates each crate template's values.json: the
+# crates are enumerated from [workspace] members in the root
+# manifest, each member's [package] name feeds its template's
+# H1, matched to its template by output directory, so no
+# values.json is hand-edited and a manifest rename propagates.
 # Runs inside oxdock-render before the child assembles, so the
 # values written here are what the render reads.
 IMPORT [STD]
@@ -19,6 +24,55 @@ INHERIT_ENV [
 ]
 WORKSPACE LOCAL
 WORKDIR "{{ env:OXDOCK_WORKSPACE_ROOT }}"
+
+TYPE TARGET_ONE = MAP<
+  name: STRING,
+  out: STRING,
+  values: STRING,
+  template: STRING,
+  fragments: MAP<ANY>
+>
+TYPE TARGET_FILE = MAP<
+  targets: LIST<TARGET_ONE>
+>
+TYPE NAME_VALUES = MAP<
+  name: STRING
+>
+LET $ws_manifest: MAP<ANY> = LOAD_TOML("Cargo.toml")
+LET $members: LIST<STRING> = $ws_manifest.workspace.members
+LET $target_files: LIST<STRING> = GLOB(".oxdock/template/*/target.json")
+FOR $member: STRING IN $members {
+  LET $member_dir: STRING = $member
+  LET $manifest_path: STRING = "{{ $member }}/Cargo.toml"
+  IF $member == "." {
+    $member_dir = ""
+    $manifest_path = "Cargo.toml"
+  }
+  LET $pkg: MAP<ANY> = LOAD_TOML($manifest_path)
+  LET $name: STRING = $pkg.package.name
+  FOR $target_file: STRING IN $target_files {
+    LET $tj: TARGET_FILE = LOAD_JSON($target_file)
+    LET $t: TARGET_ONE = $tj.targets.0
+    LET $segments: LIST<STRING> = TEXT_SPLIT($t.out, "/")
+    LET $last: INT = LEN($segments) - 1
+    LET $kept: LIST<STRING> = []
+    LET $i: INT = 0
+    FOR $seg: STRING IN $segments {
+      IF $i < $last {
+        LIST_APPEND $kept $seg
+      }
+      $i = $i + 1
+    }
+    LET $out_dir: STRING = TEXT_JOIN($kept, "/")
+    IF $out_dir == $member_dir {
+      LET $name_values: NAME_VALUES = {
+        name: $name
+      }
+      LET $name_json: STRING = TO_JSON($name_values)
+      WRITE $t.values $name_json
+    }
+  }
+}
 
 LET $manifest: MAP<ANY> = LOAD_TOML("Cargo.toml")
 LET $version: STRING = $manifest.workspace.package.version

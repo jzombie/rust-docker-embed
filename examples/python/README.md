@@ -1,4 +1,4 @@
-# Python example
+# docker-embed-python-example
 
 A small stdlib HTTP app (`container/app.py`) run by a CPython
 interpreter embedded in the binary by

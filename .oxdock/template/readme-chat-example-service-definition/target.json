@@ -1,0 +1,11 @@
+{
+  "targets": [
+    {
+      "name": "readme-chat-example-service-definition",
+      "out": "examples/chat/chat-service-definition/README.md",
+      "values": ".oxdock/template/readme-chat-example-service-definition/values.json",
+      "template": ".oxdock/template/readme-chat-example-service-definition/README.md.tmpl",
+      "fragments": {}
+    }
+  ]
+}

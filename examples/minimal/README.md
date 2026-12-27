@@ -1,4 +1,4 @@
-# Minimal example
+# docker-embed-minimal-example
 
 The smallest possible `docker-embed` program: a Dockerfile that
 copies two text files, embedded into a Rust binary at compile
