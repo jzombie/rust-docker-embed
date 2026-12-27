@@ -14,7 +14,7 @@ include = [
     "container-artifacts/*",
     "container-artifacts/**/*",
 ]
-publish = false
+publish.workspace = true
 
 [dependencies]
 docker-embed.workspace = true

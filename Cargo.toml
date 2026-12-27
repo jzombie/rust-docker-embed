@@ -42,6 +42,7 @@ version = "0.1.0-alpha"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/jzombie/rust-docker-embed"
+publish = true
 
 [workspace.dependencies]
 docker-embed = { path = ".", version = "0.1.0-alpha" }

@@ -92,15 +92,10 @@ builds embed nothing by design.
 
 ## Publishing
 
-This example publishes together with its companion crates (core
-crate, services, contract crate, then this crate; the WASM
-client stays inside Docker). Its `container-artifacts/` tree is
-gitignored and
-force-included in the package: generate it with
-`cargo build --release`, then publish with
-`cargo publish --allow-dirty --no-verify` so nothing builds at
-publish time (see the [main README](../../README.md)). A fresh
-clone regenerates the tree with Docker on first build.
+This example is a workspace crate, like the other examples.
+Publishing it uses the staged-tree flow in the
+[main README](../../README.md). Its `container-artifacts/` tree
+is gitignored and regenerated with Docker on first build.
 
 ## Troubleshooting
 

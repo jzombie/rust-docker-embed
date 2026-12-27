@@ -20,11 +20,10 @@ are surfaced to TypeScript as Promises; incoming server
 notifications (someone else's new message) are forwarded to a
 JavaScript callback the glue provides.
 
-This crate is never published on its own (`publish = false`): it
-lives inside the Docker build context and is compiled by the
-container from these local sources on the way to the embedded
-frontend. See the [chat README](../../README.md) for the whole
-picture.
+This crate lives inside the Docker build context and is
+compiled by the container from these local sources on the way
+to the embedded frontend. See the [chat README](../../README.md)
+for the whole picture.
 
 ## License
 

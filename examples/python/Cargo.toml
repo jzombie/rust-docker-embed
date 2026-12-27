@@ -3,7 +3,7 @@ name = "docker-embed-python-example"
 version.workspace = true
 edition.workspace = true
 description = "Python stdlib HTTP app embedded via docker-embed and run by the embedded interpreter from docker-embed-python-interpreter-service"
-publish = false
+publish.workspace = true
 
 [dependencies]
 docker-embed.workspace = true

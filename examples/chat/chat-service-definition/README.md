@@ -19,9 +19,7 @@ not a runtime surprise after deploying. Messages flow both ways:
 the browser sends chat messages and asks for history, and the
 server pushes new messages to every other connected browser.
 
-This crate is an internal piece of the example (it publishes
-alongside the example's other crates so the example can publish,
-too). You would
+This crate is an internal piece of the example. You would
 write an equivalent crate of your own for a real app: same
 shape, your methods. See the
 [chat README](../README.md#how-the-pieces-fit-together) for how
