@@ -235,7 +235,7 @@ Details:
   or `target/` folder there counts as changed input and re-runs
   Docker. Generated/export folders live outside the context
   (`.docker-embed/`) for this reason; gitignore them.
-- Under the hood, a small build-script library (OxDock 0.59.0-alpha) runs the
+- Under the hood, a small build-script library (OxDock 0.60.0-alpha) runs the
   `docker build`, stages the files, and generates the accessor
   struct. You never need to read or write OxDock code to use this
   crate.

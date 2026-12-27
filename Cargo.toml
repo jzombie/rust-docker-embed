@@ -18,7 +18,7 @@ docker-embed-vite-dev-service = { path = "crates/services/dev/vite-dev-service",
 docker-embed-muxio-ws-service = { path = "crates/services/embedded/muxio-ws-service", version = "0.1.0-alpha" }
 docker-embed-python-interpreter-service = { path = "crates/services/embedded/python-interpreter-service", version = "0.1.0-alpha" }
 docker-embed-extras = { path = "crates/extras", version = "0.1.0-alpha" }
-oxdock = { version = "0.59.0-alpha", default-features = false }
+oxdock = { version = "0.60.0-alpha", default-features = false }
 proc-macro2 = "1"
 quote = "1"
 serde_json = "1"

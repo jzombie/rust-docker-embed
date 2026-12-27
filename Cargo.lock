@@ -545,6 +545,7 @@ dependencies = [
 name = "docker-embed-macros"
 version = "0.1.0-alpha"
 dependencies = [
+ "docker-embed",
  "docker-embed-shared",
  "proc-macro2",
  "quote",
@@ -567,10 +568,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "docker-embed-shared"
-version = "0.1.0-alpha"
-
-[[package]]
 name = "docker-embed-python-example"
 version = "0.1.0-alpha"
 dependencies = [
@@ -588,9 +585,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "docker-embed-shared"
+version = "0.1.0-alpha"
+
+[[package]]
 name = "docker-embed-tiny-http-service"
 version = "0.1.0-alpha"
 dependencies = [
+ "docker-embed",
  "docker-embed-extras",
 ]
 
@@ -1421,7 +1423,7 @@ checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
 
 [[package]]
 name = "oxdock"
-version = "0.59.0-alpha"
+version = "0.60.0-alpha"
 dependencies = [
  "oxdock-build",
  "oxdock-core",
@@ -1433,7 +1435,7 @@ dependencies = [
 
 [[package]]
 name = "oxdock-binder"
-version = "0.59.0-alpha"
+version = "0.60.0-alpha"
 dependencies = [
  "oxdock-diagnostics",
  "oxdock-fs",
@@ -1443,7 +1445,7 @@ dependencies = [
 
 [[package]]
 name = "oxdock-build"
-version = "0.59.0-alpha"
+version = "0.60.0-alpha"
 dependencies = [
  "oxdock-core",
  "oxdock-diagnostics",
@@ -1459,7 +1461,7 @@ dependencies = [
 
 [[package]]
 name = "oxdock-core"
-version = "0.59.0-alpha"
+version = "0.60.0-alpha"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -1489,11 +1491,11 @@ dependencies = [
 
 [[package]]
 name = "oxdock-diagnostics"
-version = "0.59.0-alpha"
+version = "0.60.0-alpha"
 
 [[package]]
 name = "oxdock-embed"
-version = "0.59.0-alpha"
+version = "0.60.0-alpha"
 dependencies = [
  "oxdock-diagnostics",
  "oxdock-fs",
@@ -1505,7 +1507,7 @@ dependencies = [
 
 [[package]]
 name = "oxdock-exec"
-version = "0.59.0-alpha"
+version = "0.60.0-alpha"
 dependencies = [
  "base64 0.23.1",
  "lexopt",
@@ -1524,7 +1526,7 @@ dependencies = [
 
 [[package]]
 name = "oxdock-fs"
-version = "0.59.0-alpha"
+version = "0.60.0-alpha"
 dependencies = [
  "anyhow",
  "cache-manager",
@@ -1539,7 +1541,7 @@ dependencies = [
 
 [[package]]
 name = "oxdock-func-macro"
-version = "0.59.0-alpha"
+version = "0.60.0-alpha"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1549,7 +1551,7 @@ dependencies = [
 
 [[package]]
 name = "oxdock-macros"
-version = "0.59.0-alpha"
+version = "0.60.0-alpha"
 dependencies = [
  "oxdock-build",
  "oxdock-core",
@@ -1564,7 +1566,7 @@ dependencies = [
 
 [[package]]
 name = "oxdock-parser"
-version = "0.59.0-alpha"
+version = "0.60.0-alpha"
 dependencies = [
  "indoc",
  "line-ending",
@@ -1578,7 +1580,7 @@ dependencies = [
 
 [[package]]
 name = "oxdock-pipe"
-version = "0.59.0-alpha"
+version = "0.60.0-alpha"
 dependencies = [
  "oxdock-diagnostics",
  "oxdock-fs",
@@ -1586,7 +1588,7 @@ dependencies = [
 
 [[package]]
 name = "oxdock-process"
-version = "0.59.0-alpha"
+version = "0.60.0-alpha"
 dependencies = [
  "indoc",
  "libc",
@@ -1600,7 +1602,7 @@ dependencies = [
 
 [[package]]
 name = "oxdock-pty"
-version = "0.59.0-alpha"
+version = "0.60.0-alpha"
 dependencies = [
  "anyhow",
  "libc",
@@ -1612,11 +1614,11 @@ dependencies = [
 
 [[package]]
 name = "oxdock-sys-test-utils"
-version = "0.59.0-alpha"
+version = "0.60.0-alpha"
 
 [[package]]
 name = "oxdock-types"
-version = "0.59.0-alpha"
+version = "0.60.0-alpha"
 dependencies = [
  "oxdock-diagnostics",
  "oxdock-func-macro",
@@ -1625,7 +1627,7 @@ dependencies = [
 
 [[package]]
 name = "oxdock-utils"
-version = "0.59.0-alpha"
+version = "0.60.0-alpha"
 dependencies = [
  "anyhow",
  "flate2",
