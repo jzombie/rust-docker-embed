@@ -9,5 +9,5 @@ publish.workspace = true
 crate-type = ["cdylib"]
 
 [dependencies]
-docker-embed-chat-example-service-definition = { path = "../../chat-service-definition" }
+docker-embed-chat-example-service-definition.workspace = true
 docker-embed-extras = { workspace = true, features = ["muxio-wasm"] }
