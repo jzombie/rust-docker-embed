@@ -74,8 +74,6 @@ docker_embed! {
 
 // Keys are `<dest>/…` paths inside the binary.
 let index = SiteAssets::get("dist/index.html").unwrap();
-# let _ = std::fs::remove_dir_all(".test-prebuilt");
-# let _ = std::fs::remove_dir_all(".docker-embed");
 ```
 
 Finally, add a one-line `build.rs` so brand-new files in

@@ -504,7 +504,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "docker-embed-chat-wasm-client"
+name = "docker-embed-chat-example-wasm-client"
 version = "0.1.0"
 dependencies = [
  "docker-embed-chat-example-service-definition",
@@ -537,6 +537,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-tungstenite 0.26.2",
+ "toml_edit",
  "wasm-bindgen",
  "wasm-bindgen-futures",
 ]
@@ -2463,6 +2464,7 @@ dependencies = [
  "indexmap",
  "toml_datetime",
  "toml_parser",
+ "toml_writer",
  "winnow",
 ]
 

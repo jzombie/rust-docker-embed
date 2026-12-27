@@ -1,0 +1,154 @@
+# Build every compile-time container embed with the real
+# toolchain on this Linux host, then pack whatever staging
+# the builds produced with ARCHIVE. No crate or staging-path
+# list lives here: staging directories are discovered by the
+# `.oxdock_hash` marker OxDock writes into each one, and
+# per-target packages are discovered from package sources —
+# so present and future embed crates are picked up
+# automatically. The bundle is one tarball per staging
+# directory plus a manifest (`staging-dirs.txt`, same order);
+# restore.oxfile unpacks it with UNARCHIVE on any OS.
+#
+# Host-independent embeds (static files, JS, WASM) are staged
+# by the native workspace builds. Embeds whose staging is
+# parameterized by an env template (per-target staging) are
+# additionally built for each target triple (see the triples
+# selection below), so a foreign leg's compiler finds its
+# staging already validated and never invokes Docker.
+
+IMPORT [STD];
+INHERIT_ENV [PREBUILD_TARGET_TRIPLES];
+WORKSPACE LOCAL;
+
+# Real native builds: debug targets, release-only embeds
+# (cfg(not(debug_assertions))), and doctests.
+RUN ["cargo", "build", "--workspace", "--all-targets", "--all-features"];
+RUN ["cargo", "build", "--workspace", "--release", "--all-features"];
+RUN ["cargo", "test", "--workspace", "--all-features", "--doc"];
+# Test CI also exercises default features off; cover any
+# embed gated on that configuration here too.
+RUN ["cargo", "check", "--workspace", "--all-targets", "--no-default-features"];
+
+# Every workspace package directory, for nested-package
+# pruning below (a source file belongs to the innermost
+# package directory containing it).
+LET $manifests: LIST<STRING> = GLOB("**/Cargo.toml");
+LET $pkg_dirs: LIST<STRING> = [];
+FOR $manifest: STRING IN $manifests {
+  # Prune build output and VCS internals wherever they sit:
+  # a nested package's target/ (the fixture test creates
+  # examples/minimal/target/) must not pollute discovery.
+  IF TEXT_STARTS_WITH($manifest, "target/") { CONTINUE; }
+  IF CONTAINS($manifest, "/target/") { CONTINUE; }
+  IF TEXT_STARTS_WITH($manifest, ".git/") { CONTINUE; }
+  LET $doc: MAP<ANY> = LOAD_TOML($manifest);
+  IF !HAS_KEY($doc, "package") { CONTINUE; }
+  LET $dir: STRING = PATH_DIR($manifest);
+  IF $dir == "" { $dir = "."; }
+  LIST_APPEND $pkg_dirs $dir;
+}
+
+# Packages needing per-target staging: a non-proc-macro crate
+# with an owned source file that both invokes `docker_embed!`
+# and templates an env var into the invocation.
+LET $per_target: LIST<STRING> = [];
+FOR $manifest: STRING IN $manifests {
+  IF TEXT_STARTS_WITH($manifest, "target/") { CONTINUE; }
+  IF CONTAINS($manifest, "/target/") { CONTINUE; }
+  IF TEXT_STARTS_WITH($manifest, ".git/") { CONTINUE; }
+  LET $doc: MAP<ANY> = LOAD_TOML($manifest);
+  IF !HAS_KEY($doc, "package") { CONTINUE; }
+  IF HAS_KEY($doc, "lib") {
+    LET $lib: MAP<ANY> = $doc.lib;
+    LET $proc_macro: ANY = GET($lib, "proc-macro", false);
+    IF $proc_macro == true { CONTINUE; }
+  }
+  LET $dir: STRING = PATH_DIR($manifest);
+  IF $dir == "" { $dir = "."; }
+  LET $pattern: STRING = "{{ $dir }}/**/*.rs";
+  IF $dir == "." { $pattern = "**/*.rs"; }
+  LET $name: STRING = $doc.package.name;
+  LET $matched: BOOL = false;
+  FOR $src: STRING IN GLOB($pattern) {
+    IF TEXT_STARTS_WITH($src, "target/") { CONTINUE; }
+    IF CONTAINS($src, "/target/") { CONTINUE; }
+    IF TEXT_STARTS_WITH($src, ".git/") { CONTINUE; }
+    LET $nested: BOOL = false;
+    FOR $other: STRING IN $pkg_dirs {
+      IF $other != $dir {
+        # Only a package nested inside this one prunes its
+        # files; an ancestor package must not prune this
+        # package's own sources. The root package contains
+        # every other package.
+        LET $is_child_pkg: BOOL = $dir == ".";
+        IF !$is_child_pkg {
+          IF TEXT_STARTS_WITH($other, "{{ $dir }}/") { $is_child_pkg = true; }
+        }
+        IF $is_child_pkg {
+          IF TEXT_STARTS_WITH($src, "{{ $other }}/") { $nested = true; }
+        }
+      }
+    }
+    IF $nested { CONTINUE; }
+    LET $text: STRING = READ $src;
+    IF CONTAINS($text, "docker_embed!") {
+      IF CONTAINS($text, "{{ env:") || CONTAINS($text, "{{env:") { $matched = true; }
+    }
+  }
+  IF $matched {
+    LIST_APPEND $per_target $name;
+  }
+}
+
+# Triples come from $PREBUILD_TARGET_TRIPLES, or — when the
+# caller leaves it empty (the release workflow does) — from
+# [workspace.metadata.release] release_targets, the same list
+# the release pipeline resolves its legs from. Entries may
+# carry an `@os` suffix; the triple is the part before it.
+LET $triples_text: STRING = TEXT_TRIM(env:PREBUILD_TARGET_TRIPLES);
+IF $triples_text == "" {
+  LET $root: MAP<ANY> = LOAD_TOML("Cargo.toml");
+  LET $targets: LIST<STRING> = $root.workspace.metadata.release.release_targets;
+  $triples_text = TEXT_JOIN($targets, " ");
+}
+LET $triples: LIST<STRING> = TEXT_SPLIT($triples_text, " ");
+FOR $raw_triple: STRING IN $triples {
+  IF $raw_triple == "" { CONTINUE; }
+  LET $triple_parts: LIST<STRING> = TEXT_SPLIT($raw_triple, "@");
+  LET $triple: STRING = $triple_parts.0;
+  RUN ["rustup", "target", "add", $triple];
+  # Check (not build) every target kind: it runs the real
+  # compiler and macro — hence the Docker build — for lib,
+  # bin, example, and test targets of mixed crates too,
+  # without needing a foreign linker on this host.
+  FOR $name: STRING IN $per_target {
+    RUN ["cargo", "check", "-p", $name, "--all-targets", "--all-features", "--target", $triple];
+    RUN ["cargo", "check", "-p", $name, "--release", "--all-targets", "--all-features", "--target", $triple];
+    RUN ["cargo", "check", "-p", $name, "--all-targets", "--no-default-features", "--target", $triple];
+    RUN ["cargo", "check", "-p", $name, "--release", "--all-targets", "--no-default-features", "--target", $triple];
+  }
+}
+
+# Pack every discovered staging directory, in manifest order.
+LET $hashes: LIST<STRING> = GLOB("**/.oxdock_hash");
+LET $staging: LIST<PATH> = [];
+FOR $hash: STRING IN $hashes {
+  IF TEXT_STARTS_WITH($hash, "target/") { CONTINUE; }
+  IF CONTAINS($hash, "/target/") { CONTINUE; }
+  IF TEXT_STARTS_WITH($hash, ".git/") { CONTINUE; }
+  LIST_APPEND $staging PATH_DIR($hash);
+}
+IF LEN($staging) == 0 {
+  FAIL "no staging directories discovered; embed builds produced nothing";
+}
+IF EXISTS("prebuilt-containers") {
+  REMOVE --recursive "prebuilt-containers";
+}
+MKDIR "prebuilt-containers";
+LET $index: INT = 0;
+FOR $dir: PATH IN $staging {
+  APPEND_LINE "prebuilt-containers/staging-dirs.txt" "{{ $dir }}";
+  ARCHIVE $dir "prebuilt-containers/staging-{{ $index }}.tar.gz";
+  $index = $index + 1;
+}
+ECHO "packed {{ $index }} staging directories into prebuilt-containers/";

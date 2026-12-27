@@ -29,7 +29,7 @@ import initWasm, {
   static_muxio_handle_connect,
   static_muxio_handle_disconnect,
   static_muxio_read_bytes_uint8,
-} from './wasm/docker_embed_chat_wasm_client.js'
+} from './wasm/docker_embed_chat_example_wasm_client.js'
 
 const RPC_PATH = '/rpc'
 const RECENT_MESSAGE_LIMIT = 100
