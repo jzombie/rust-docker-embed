@@ -60,8 +60,6 @@ jobs:
           version: v0.60.0-alpha
 
       - name: Build container staging
-        env:
-          PREBUILD_TARGET_TRIPLES: ""
         run: oxdock .github/actions/prebuilt-containers/build.oxfile
 
       - name: Upload prebuilt containers

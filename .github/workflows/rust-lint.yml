@@ -49,8 +49,6 @@ jobs:
           version: v0.60.0-alpha
 
       - name: Build container staging
-        env:
-          PREBUILD_TARGET_TRIPLES: "aarch64-apple-darwin x86_64-pc-windows-msvc"
         run: oxdock .github/actions/prebuilt-containers/build.oxfile
 
       - name: Upload prebuilt containers

@@ -101,22 +101,35 @@ FOR $manifest: STRING IN $manifests {
   }
 }
 
-# Triples come from $PREBUILD_TARGET_TRIPLES, or — when the
-# caller leaves it empty (the release workflow does) — from
-# [workspace.metadata.release] release_targets, the same list
-# the release pipeline resolves its legs from. Entries may
-# carry an `@os` suffix; the triple is the part before it.
+# Triples come from $PREBUILD_TARGET_TRIPLES, or, when the
+# caller leaves it unset or empty (tests, lint, and release
+# all do), from [workspace.metadata.release] release_targets:
+# the one list the release pipeline resolves its legs from.
+# Tests and lint intentionally prebuild that whole list even
+# though their legs consume a subset, so there is no second
+# list to drift; dropping a release target drops its
+# prebuild everywhere. Entries may carry an `@os` suffix;
+# the triple is the part before it. Each triple is checked
+# once: repeats after suffix stripping are skipped, as is
+# the host triple the native passes above already staged
+# (passing the host to --target would only fork the cache).
 LET $triples_text: STRING = TEXT_TRIM(env:PREBUILD_TARGET_TRIPLES);
 IF $triples_text == "" {
   LET $root: MAP<ANY> = LOAD_TOML("Cargo.toml");
   LET $targets: LIST<STRING> = $root.workspace.metadata.release.release_targets;
   $triples_text = TEXT_JOIN($targets, " ");
 }
+LET $compile_info: MAP<ANY> = COMPILE_INFO();
+LET $host_triple: STRING = $compile_info.host;
+LET $seen_triples: LIST<STRING> = [];
 LET $triples: LIST<STRING> = TEXT_SPLIT($triples_text, " ");
 FOR $raw_triple: STRING IN $triples {
   IF $raw_triple == "" { CONTINUE; }
   LET $triple_parts: LIST<STRING> = TEXT_SPLIT($raw_triple, "@");
   LET $triple: STRING = $triple_parts.0;
+  IF $triple == $host_triple { CONTINUE; }
+  IF CONTAINS($seen_triples, $triple) { CONTINUE; }
+  LIST_APPEND $seen_triples $triple;
   RUN ["rustup", "target", "add", $triple];
   # Check (not build) every target kind: it runs the real
   # compiler and macro — hence the Docker build — for lib,
