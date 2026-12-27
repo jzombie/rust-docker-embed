@@ -60,7 +60,7 @@ serde_json = "1"
 syn = "2"
 
 [workspace.metadata.release]
-release_branch = "pre-release"
+release_branch = "main"
 release_bins = [
     "docker-embed",
     "docker-embed-chat-example",
@@ -78,7 +78,7 @@ release_targets = [
 release_artifacts = ["tarball"]
 release_build_args = ["--all-features"]
 release_installer_variant = "generic"
-release_publish_crates_io = false
+release_publish_crates_io = false # TODO: Re-enable
 release_github_release = true
 
 [[bin]]
