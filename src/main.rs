@@ -2,9 +2,10 @@
 //!
 //! currently offers one subcommand:
 //!
-//! - `clean`: remove the `.docker-embed` scratch exports and
-//!   `container-artifacts` staging trees a build leaves behind,
-//!   optionally along with the Docker images the builds tagged.
+//! - `clean`: remove the `.docker-embed` scratch exports,
+//!   `container-artifacts` staging trees, and `target` build
+//!   output a build leaves behind, optionally along with the
+//!   Docker images the builds tagged.
 
 use clap::{Args, Parser, Subcommand};
 use docker_embed::clean::{CleanOptions, clean};
@@ -26,7 +27,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Remove `.docker-embed` and `container-artifacts` trees
+    /// Remove `.docker-embed`, `container-artifacts`, and `target` trees
     Clean(CleanArgs),
 }
 
@@ -35,8 +36,8 @@ enum Command {
 struct CleanArgs {
     /// Roots to search recursively (repeatable)
     ///
-    /// Searches each path for `.docker-embed` and
-    /// `container-artifacts` directories. `target/` and `.git/`
+    /// Searches each path for `.docker-embed`,
+    /// `container-artifacts`, and `target` directories. `.git/`
     /// subtrees are pruned, and symlinks are never followed.
     /// With no paths, the current directory is searched.
     #[arg(value_name = "PATH")]

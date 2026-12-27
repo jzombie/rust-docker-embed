@@ -197,10 +197,11 @@ locally.
 
 ## Cleaning up
 
-Builds leave two regenerable trees per crate on disk: the scratch
-export (`.docker-embed/`) and the staging tree
-(`container-artifacts/`). The `docker-embed` binary removes them
-(the `cli` feature, on by default, builds it):
+Builds leave regenerable trees per crate on disk: the scratch
+export (`.docker-embed/`), the staging tree
+(`container-artifacts/`), and cargo's `target/` build output.
+The `docker-embed` binary removes them all (the `cli` feature,
+on by default, builds it):
 
 ```sh
 docker-embed clean              # search the current directory tree
@@ -212,8 +213,9 @@ docker-embed clean --images     # also remove build images
 Details:
 
 - The search is recursive from each given path (default `.`);
-  `target/` and `.git/` subtrees are pruned, and symlinks are
-  never followed.
+  `.git/` subtrees are pruned, and symlinks are never followed.
+  Removing `target/` is the same sweep `cargo clean` does,
+  applied per crate instead of per workspace.
 - `--images` removes images whose repository contains
   `-docker-embed-` (the default `tag` shape). Custom tags are
   left alone; remove those with `docker rmi`.

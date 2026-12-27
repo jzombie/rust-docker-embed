@@ -6,6 +6,8 @@
 //!   the per-build scratch export Docker writes into.
 //! - Every directory named `container-artifacts` found under the
 //!   roots: the default staging tree embedded from.
+//! - Every directory named `target` found under the roots: cargo
+//!   build output, the bulk of what a sweep reclaims.
 //! - With `CleanOptions::images`: every Docker image whose
 //!   repository contains `-docker-embed-`, the shape of the
 //!   default `tag` (`<package>-docker-embed-<name>`); custom tags
@@ -13,8 +15,8 @@
 //!
 //! # What is never touched
 //!
-//! - `target/` and `.git/` subtrees: the walk prunes both, so
-//!   build output and VCS internals are not scanned.
+//! - `.git/` subtrees: the walk prunes them, so VCS internals
+//!   are never scanned (or mistaken for build output).
 //! - Anything reachable only through a symlink: links are not
 //!   followed during the walk, and a matched symlink itself is
 //!   unlinked rather than emptied through.
@@ -26,11 +28,16 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// Subtrees the walk never descends into.
-const PRUNED_DIR_NAMES: [&str; 2] = ["target", ".git"];
+const PRUNED_DIR_NAMES: [&str; 1] = [".git"];
+
+/// Cargo build-output directory, removed like the staging trees.
+/// Cargo reserves this name for build output, the same
+/// convention `cargo clean` relies on.
+const TARGET_DIR_NAME: &str = "target";
 
 /// Directory names [`clean`] removes wherever they appear; the
-/// names themselves are defined once in `docker-embed-paths`.
-const REMOVED_DIR_NAMES: [&str; 2] = [SCRATCH_DIR, DEFAULT_OUT_DIR];
+/// docker-embed names are defined once in `docker-embed-paths`.
+const REMOVED_DIR_NAMES: [&str; 3] = [SCRATCH_DIR, DEFAULT_OUT_DIR, TARGET_DIR_NAME];
 
 /// Options for [`clean`].
 #[derive(Clone, Debug, Default)]
@@ -248,15 +255,15 @@ mod tests {
     }
 
     #[test]
-    fn removes_scratch_and_staging_trees_but_prunes_target_and_git() {
+    fn removes_scratch_staging_and_target_trees_but_prunes_git() {
         let temp = docker_embed_extras::tempfile::tempdir().expect("create tempdir");
         place(temp.path(), "crate-a/.docker-embed/dist/index.html", "x");
         place(temp.path(), "crate-a/container-artifacts/index.html", "x");
         place(temp.path(), "crate-b/.docker-embed/dist/app.js", "x");
         place(
             temp.path(),
-            "crate-a/target/container-artifacts/keep.txt",
-            "keep",
+            "crate-a/target/debug/build/output.bin",
+            "build output",
         );
         place(
             temp.path(),
@@ -268,16 +275,12 @@ mod tests {
         let report = clean(&options_for(temp.path()));
 
         assert!(report.errors.is_empty(), "errors: {:?}", report.errors);
-        assert_eq!(report.removed_dirs.len(), 3, "{:?}", report.removed_dirs);
+        assert_eq!(report.removed_dirs.len(), 4, "{:?}", report.removed_dirs);
         assert!(!temp.path().join("crate-a/.docker-embed").exists());
         assert!(!temp.path().join("crate-a/container-artifacts").exists());
         assert!(!temp.path().join("crate-b/.docker-embed").exists());
-        // Pruned subtrees and everything else survive.
-        assert!(
-            temp.path()
-                .join("crate-a/target/container-artifacts/keep.txt")
-                .exists()
-        );
+        assert!(!temp.path().join("crate-a/target").exists());
+        // The pruned `.git` subtree and everything else survive.
         assert!(
             temp.path()
                 .join("crate-a/.git/container-artifacts/keep.txt")
