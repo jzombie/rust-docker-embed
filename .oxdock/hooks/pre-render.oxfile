@@ -126,7 +126,7 @@ IF $vite_dev_port == "" {
 }
 
 TYPE GLOBAL_VALUES = MAP<
-  vite_dev_port: STRING,
+  vite_dev_port: INT,
   license_apache_url: STRING,
   license_mit_url: STRING,
   oxdock_version: STRING,
@@ -137,7 +137,7 @@ TYPE GLOBAL_VALUES = MAP<
   workspace_url: STRING
 >
 LET $values: GLOBAL_VALUES = {
-  vite_dev_port: $vite_dev_port,
+  vite_dev_port: INT($vite_dev_port),
   license_apache_url: $license_apache_url,
   license_mit_url: $license_mit_url,
   oxdock_version: $oxdock_version,
