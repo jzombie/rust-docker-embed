@@ -23,7 +23,8 @@ on:
 
 jobs:
   # Same real Linux builds as rust-tests/rust-lint; the
-  # release legs restore this bundle and their embeds never
+  # release legs stage this bundle via the pre-build hook
+  # (.oxdock/hooks/pre-build.oxfile) and their embeds never
   # invoke Docker. Triples derive from
   # [workspace.metadata.release] release_targets in build.oxfile.
   prebuild-containers:
@@ -74,8 +75,11 @@ jobs:
   release:
     needs: prebuild-containers
     permissions: {contents: write}
-    uses: jzombie/rust-oxdock/.github/workflows/generic-release.yml@v0.60.0-alpha
+    # TODO: pin back to a tagged rust-oxdock release (and align the
+    # `oxdock` binary pins) once `feat/release-hooks` is merged and tagged.
+    uses: jzombie/rust-oxdock/.github/workflows/generic-release.yml@feat/release-hooks
     with:
       confirm_version: ${{ inputs.confirm_version }}
       dry_run: ${{ inputs.dry_run }}
       staging_branch: ${{ inputs.staging_branch }}
+      pre_build_artifact: prebuilt-containers

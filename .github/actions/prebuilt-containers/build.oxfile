@@ -7,7 +7,8 @@
 # so present and future embed crates are picked up
 # automatically. The bundle is one tarball per staging
 # directory plus a manifest (`staging-dirs.txt`, same order);
-# restore.oxfile unpacks it with UNARCHIVE on any OS.
+# .oxdock/hooks/pre-build.oxfile unpacks it with
+# UNARCHIVE on any OS.
 #
 # Host-independent embeds (static files, JS, WASM) are staged
 # by the native workspace builds. Embeds whose staging is

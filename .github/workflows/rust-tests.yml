@@ -128,8 +128,9 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-${{ steps.rustc.outputs.hash }}-${{ steps.lockfile.outputs.hash }}-
 
-      # Embeds compile against the prebuilt staging restored
-      # above, so no leg needs a Docker daemon except for the
+      # Embeds compile against the prebuilt staging unpacked
+      # by the pre-build hook above, so no leg needs a Docker
+      # daemon except for the
       # rebuild-from-scratch fixture test, which requires one
       # unconditionally and therefore runs only on Ubuntu.
       - name: Test (full workspace)

@@ -1,0 +1,65 @@
+# Pre-build hook (.oxdock/hooks/pre-build.oxfile): unpacks
+# the prebuilt-containers bundle into this checkout with
+# UNARCHIVE, the same native binary on every OS, so no
+# platform archive quirks can bite. The caller stages the
+# bundle at $OXDOCK_PRE_BUILD_ARTIFACT_DIR (workspace-
+# relative, inside the checkout, because DSL paths resolve
+# under the workspace root); this hook removes it again
+# when done. Set by the composite action or the release
+# template.
+
+IMPORT [STD];
+INHERIT_ENV [OXDOCK_PRE_BUILD_ARTIFACT_DIR];
+WORKSPACE LOCAL;
+
+# The bundle path comes from the caller environment and
+# this hook deletes it when done, so validate before use
+# with the path primitives: PATH_REL rejects ".." segments
+# (backslashes normalized first) and absolute paths, and
+# collapses "." / "./" / "" forms to ".", the root itself.
+# The colon check keeps drive-relative spellings out on
+# every host. The same check guards manifest entries.
+LET $bundle: STRING = TEXT_TRIM(env:OXDOCK_PRE_BUILD_ARTIFACT_DIR);
+IF $bundle == "" { FAIL "OXDOCK_PRE_BUILD_ARTIFACT_DIR is empty or unset"; }
+LET $bundle_rel_text: STRING = PATH_REL(CWD(), PATH_JOIN(CWD(), $bundle));
+IF $bundle_rel_text == "." {
+  FAIL "OXDOCK_PRE_BUILD_ARTIFACT_DIR must name a subdirectory of the workspace, got: {{ $bundle }}";
+}
+IF CONTAINS($bundle_rel_text, ":") { FAIL "invalid workspace-relative path: {{ $bundle }}"; }
+$bundle = $bundle_rel_text;
+
+# Fingerprints hash context files byte-for-byte, so a
+# CRLF-converted Windows checkout would never match the
+# Linux-built staging. Re-checkout with LF endings first.
+# -u refreshes the index stat cache for the rewritten
+# files, so the worktree does not read as dirty afterwards.
+[os:windows] RUN ["git", "config", "core.autocrlf", "false"];
+[os:windows] RUN ["git", "checkout-index", "-f", "-u", "-a"];
+
+LET $body: STRING = READ "{{ $bundle }}/staging-dirs.txt";
+LET $dirs: LIST<STRING> = TEXT_LINES($body);
+LET $index: INT = 0;
+FOR $dir: STRING IN $dirs {
+  LET $trimmed: STRING = TEXT_TRIM($dir);
+  IF $trimmed != "" {
+    # Manifest entries name staging destinations inside
+    # the workspace; refuse anything that could escape it
+    # (same PATH_REL check as the bundle above), then clear
+    # any stale destination (files or symlinks from a prior
+    # run) so UNARCHIVE starts from nothing.
+    LET $trimmed_rel_text: STRING = PATH_REL(CWD(), PATH_JOIN(CWD(), $trimmed));
+    IF $trimmed_rel_text == "." {
+      FAIL "staging-dirs.txt entry must name a subdirectory, got: {{ $trimmed }}";
+    }
+    IF CONTAINS($trimmed_rel_text, ":") { FAIL "invalid workspace-relative path: {{ $trimmed }}"; }
+    $trimmed = $trimmed_rel_text;
+    IF EXISTS($trimmed) { REMOVE --recursive $trimmed; }
+    UNARCHIVE "{{ $bundle }}/staging-{{ $index }}.tar.gz" $trimmed;
+    $index = $index + 1;
+  }
+}
+IF $index == 0 {
+  FAIL "no staging directories listed in {{ $bundle }}/staging-dirs.txt; refusing to continue without prebuilt staging";
+}
+REMOVE --recursive $bundle;
+ECHO "unpacked {{ $index }} staging directories";

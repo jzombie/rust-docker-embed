@@ -4,6 +4,6 @@
 /.test-prebuilt
 container-artifacts/
 /prebuilt-containers/
-/.prebuilt-bundle/
+/.oxdock-pre-build-artifact/
 .oxdock-staging.lock
 .oxdock-staging-*
