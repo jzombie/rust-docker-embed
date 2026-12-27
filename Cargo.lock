@@ -478,6 +478,7 @@ dependencies = [
 name = "docker-embed"
 version = "0.1.0-alpha"
 dependencies = [
+ "docker-embed-extras",
  "docker-embed-macros",
  "oxdock",
 ]
@@ -532,6 +533,7 @@ dependencies = [
  "percent-encoding",
  "reqwest",
  "tar",
+ "tempfile",
  "tokio",
  "tokio-tungstenite 0.26.2",
  "wasm-bindgen",

@@ -2,7 +2,7 @@
 name = "docker-embed-extras"
 version.workspace = true
 edition.workspace = true
-description = "Non-core docker-embed dependency base: opt-in re-exports of axum, tokio, futures, reqwest, the Muxio crates, oxdock, mime_guess, percent-encoding, clap, chrono, open, tar, and flate2, for the docker-embed service crates and consuming binaries"
+description = "Non-core docker-embed dependency base: opt-in re-exports of axum, tokio, futures, reqwest, the Muxio crates, oxdock, mime_guess, percent-encoding, clap, chrono, open, tar, flate2, and tempfile, for the docker-embed service crates and consuming binaries"
 
 [features]
 default = []
@@ -16,6 +16,7 @@ cli = ["dep:clap"]
 chrono = ["dep:chrono"]
 open = ["dep:open"]
 python = ["dep:flate2", "dep:tar"]
+test-util = ["dep:tempfile"]
 
 [dependencies]
 axum = { version = "0.8", features = ["ws"], optional = true }
@@ -38,6 +39,7 @@ percent-encoding = { version = "2", optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"], optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync"], optional = true }
 tar = { version = "0.4", optional = true }
+tempfile = { version = "3", optional = true }
 tokio-tungstenite = { version = "0.26", optional = true }
 wasm-bindgen = { version = "=0.2.114", optional = true }
 wasm-bindgen-futures = { version = "0.4", optional = true }
