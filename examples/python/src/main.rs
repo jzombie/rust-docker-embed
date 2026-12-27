@@ -48,19 +48,19 @@ fn main() -> ExitCode {
     let mut shown_out = 0usize;
     let mut shown_err = 0usize;
     loop {
-        if let Ok(text) = child.stdout_string() {
-            if text.len() > shown_out {
-                print!("{}", &text[shown_out..]);
-                let _ = std::io::stdout().flush();
-                shown_out = text.len();
-            }
+        if let Ok(text) = child.stdout_string()
+            && text.len() > shown_out
+        {
+            print!("{}", &text[shown_out..]);
+            let _ = std::io::stdout().flush();
+            shown_out = text.len();
         }
-        if let Ok(text) = child.stderr_string() {
-            if text.len() > shown_err {
-                eprint!("{}", &text[shown_err..]);
-                let _ = std::io::stderr().flush();
-                shown_err = text.len();
-            }
+        if let Ok(text) = child.stderr_string()
+            && text.len() > shown_err
+        {
+            eprint!("{}", &text[shown_err..]);
+            let _ = std::io::stderr().flush();
+            shown_err = text.len();
         }
         if let Some(code) = child.try_wait() {
             return ExitCode::from(code as u8);

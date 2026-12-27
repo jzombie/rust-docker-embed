@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
-use docker_embed_extras::axum::{extract::WebSocketUpgrade, response::IntoResponse};
 use docker_embed_chat_example_service_definition::{
     ChatMessageNotification, GenerateUsername, GetRecentMessages, RpcMethodPrebuffered,
     SendChatMessage, SetTyping, TypingChanged,
 };
-use docker_embed_muxio_ws_service::{MuxioWsService, SelfHandle};
+use docker_embed_extras::axum::{extract::WebSocketUpgrade, response::IntoResponse};
 use docker_embed_extras::muxio_rpc_service_endpoint::RpcServiceEndpoint;
+use docker_embed_muxio_ws_service::{MuxioWsService, SelfHandle};
 
 use crate::{state, usernames};
 

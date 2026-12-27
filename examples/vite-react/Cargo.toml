@@ -5,7 +5,16 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Barebones Vite + React app built in Docker at compile time and served from the binary by docker-embed-tiny-http-service; debug builds proxy to the Vite dev server in Docker"
-include = ["src/**/*", "build.rs", "README.md", "assets/**/*", "container/*", "container/**/*", "container-artifacts/*", "container-artifacts/**/*"]
+include = [
+    "src/**/*",
+    "build.rs",
+    "README.md",
+    "assets/**/*",
+    "container/*",
+    "container/**/*",
+    "container-artifacts/*",
+    "container-artifacts/**/*",
+]
 publish = false
 
 [dependencies]

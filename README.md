@@ -82,6 +82,7 @@ the container folder are noticed too (edits to existing files are caught
 even without it):
 
 ```rust
+# #[allow(clippy::needless_doctest_main)]
 fn main() {
     docker_embed::watch("readme/container");
 }

@@ -63,7 +63,7 @@ use docker_embed_extras::{flate2, tar};
 pub struct PythonInterpreter {
     /// Staging temp directory holding the tarball and the extracted
     /// `tree/`; its drop deletes the whole staging tree.
-    staging: GuardedTempDir,
+    _staging: GuardedTempDir,
     /// The extracted install tree (`staging/tree`), for
     /// `PYTHONHOME` and script placement.
     root: PathBuf,
@@ -150,7 +150,7 @@ impl PythonInterpreter {
         }
         Ok(Self {
             root: staging_path.join("tree"),
-            staging,
+            _staging: staging,
         })
     }
 

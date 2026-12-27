@@ -13,9 +13,25 @@ default = []
 tiny-http = ["dep:axum", "dep:tokio", "dep:mime_guess", "dep:percent-encoding"]
 proxy = ["tiny-http", "dep:reqwest", "dep:tokio-tungstenite", "dep:futures-util"]
 vite-dev = ["dep:oxdock"]
-muxio-ws = ["dep:axum", "dep:tokio", "dep:muxio-rpc-service-endpoint", "dep:muxio-rpc-service-caller", "dep:muxio-sync-rpc-server", "dep:futures-util", "dep:futures-executor", "muxio-rpc-service"]
+muxio-ws = [
+    "dep:axum",
+    "dep:tokio",
+    "dep:muxio-rpc-service-endpoint",
+    "dep:muxio-rpc-service-caller",
+    "dep:muxio-sync-rpc-server",
+    "dep:futures-util",
+    "dep:futures-executor",
+    "muxio-rpc-service",
+]
 muxio-rpc-service = ["dep:muxio-rpc-service", "dep:bitcode"]
-muxio-wasm = ["muxio-rpc-service", "dep:muxio-rpc-service-endpoint", "dep:muxio-wasm-rpc-client", "dep:js-sys", "dep:wasm-bindgen", "dep:wasm-bindgen-futures"]
+muxio-wasm = [
+    "muxio-rpc-service",
+    "dep:muxio-rpc-service-endpoint",
+    "dep:muxio-wasm-rpc-client",
+    "dep:js-sys",
+    "dep:wasm-bindgen",
+    "dep:wasm-bindgen-futures",
+]
 cli = ["dep:clap"]
 chrono = ["dep:chrono"]
 open = ["dep:open"]
@@ -41,9 +57,9 @@ open = { version = "5", optional = true }
 oxdock = { version = "0.60.0-alpha", default-features = false, optional = true }
 percent-encoding = { version = "2", optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"], optional = true }
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync"], optional = true }
 tar = { version = "0.4", optional = true }
 tempfile = { version = "3", optional = true }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync"], optional = true }
 tokio-tungstenite = { version = "0.26", optional = true }
 wasm-bindgen = { version = "=0.2.114", optional = true }
 wasm-bindgen-futures = { version = "0.4", optional = true }

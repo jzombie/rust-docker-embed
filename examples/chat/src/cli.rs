@@ -1,5 +1,5 @@
-use docker_embed_extras::clap;
 use clap::Parser;
+use docker_embed_extras::clap;
 
 pub(crate) const DEFAULT_HOST: &str = "127.0.0.1";
 pub(crate) const DEFAULT_PORT: u16 = 3000;
@@ -32,7 +32,7 @@ pub struct Opts {
     #[arg(long = "no-open", conflicts_with = "open")]
     pub no_open: bool,
 
-    /// Open a web browser at the app [default]
+    /// Open a web browser at the app by default
     #[arg(long)]
     pub open: bool,
 

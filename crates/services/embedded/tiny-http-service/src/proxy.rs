@@ -208,9 +208,7 @@ async fn relay_websocket(
                     let _ = down_tx.send(axum::extract::ws::Message::Close(None)).await;
                     break;
                 }
-                UpMessage::Frame(frame) => {
-                    axum::extract::ws::Message::Binary(frame.into_payload().into())
-                }
+                UpMessage::Frame(frame) => axum::extract::ws::Message::Binary(frame.into_payload()),
             };
             if down_tx.send(down).await.is_err() {
                 break;
@@ -281,14 +279,8 @@ mod tests {
             header::SEC_WEBSOCKET_PROTOCOL,
             "vite-hmr, other".parse().unwrap(),
         );
-        headers.append(
-            header::SEC_WEBSOCKET_PROTOCOL,
-            " second ".parse().unwrap(),
-        );
-        assert_eq!(
-            offered_protocols(&headers),
-            ["vite-hmr", "other", "second"]
-        );
+        headers.append(header::SEC_WEBSOCKET_PROTOCOL, " second ".parse().unwrap());
+        assert_eq!(offered_protocols(&headers), ["vite-hmr", "other", "second"]);
     }
 
     // Upstream stand-in for a Vite dev server: it only completes the
@@ -300,28 +292,29 @@ mod tests {
             .and_then(|v| v.to_str().ok())
             .unwrap_or_default()
             .to_string();
-        ws.protocols(["vite-hmr"]).on_upgrade(move |socket| async move {
-            let (mut tx, mut rx) = socket.split();
-            let _ = tx
-                .send(axum::extract::ws::Message::Text(
-                    format!("connected:{offered}").into(),
-                ))
-                .await;
-            while let Some(Ok(message)) = rx.next().await {
-                match message {
-                    axum::extract::ws::Message::Text(text) => {
-                        let _ = tx
-                            .send(axum::extract::ws::Message::Text(
-                                format!("echo:{text}").into(),
-                            ))
-                            .await;
+        ws.protocols(["vite-hmr"])
+            .on_upgrade(move |socket| async move {
+                let (mut tx, mut rx) = socket.split();
+                let _ = tx
+                    .send(axum::extract::ws::Message::Text(
+                        format!("connected:{offered}").into(),
+                    ))
+                    .await;
+                while let Some(Ok(message)) = rx.next().await {
+                    match message {
+                        axum::extract::ws::Message::Text(text) => {
+                            let _ = tx
+                                .send(axum::extract::ws::Message::Text(
+                                    format!("echo:{text}").into(),
+                                ))
+                                .await;
+                        }
+                        axum::extract::ws::Message::Close(_) => break,
+                        _ => {}
                     }
-                    axum::extract::ws::Message::Close(_) => break,
-                    _ => {}
                 }
-            }
-        })
-        .into_response()
+            })
+            .into_response()
     }
 
     #[tokio::test]
@@ -348,10 +341,9 @@ mod tests {
         let mut request = format!("ws://127.0.0.1:{proxy_port}/")
             .into_client_request()
             .unwrap();
-        request.headers_mut().insert(
-            SEC_WEBSOCKET_PROTOCOL,
-            "vite-hmr".parse().unwrap(),
-        );
+        request
+            .headers_mut()
+            .insert(SEC_WEBSOCKET_PROTOCOL, "vite-hmr".parse().unwrap());
         let (mut client, response) = tokio_tungstenite::connect_async(request)
             .await
             .expect("proxy must complete the WebSocket handshake");
@@ -377,10 +369,7 @@ mod tests {
         }
 
         // ...and messages relay in both directions.
-        client
-            .send(UpMessage::Text("hello".into()))
-            .await
-            .unwrap();
+        client.send(UpMessage::Text("hello".into())).await.unwrap();
         let echo = tokio::time::timeout(Duration::from_secs(10), client.next())
             .await
             .expect("echo timed out")

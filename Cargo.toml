@@ -1,28 +1,3 @@
-[workspace]
-members = [".", "crates/macros", "crates/shared", "crates/services/embedded/tiny-http-service", "crates/services/embedded/muxio-ws-service", "crates/services/embedded/python-interpreter-service", "crates/services/dev/vite-dev-service", "crates/extras", "examples/minimal", "examples/vite-react", "examples/chat", "examples/chat/chat-service-definition", "examples/chat/container/wasm-client", "examples/python"]
-default-members = [".", "crates/macros", "crates/shared", "crates/services/embedded/tiny-http-service", "crates/services/embedded/muxio-ws-service", "crates/services/embedded/python-interpreter-service", "crates/services/dev/vite-dev-service", "crates/extras"]
-resolver = "2"
-
-[workspace.package]
-version = "0.1.0-alpha"
-edition = "2024"
-license = "MIT OR Apache-2.0"
-repository = "https://github.com/jzombie/rust-docker-embed"
-
-[workspace.dependencies]
-docker-embed = { path = ".", version = "0.1.0-alpha" }
-docker-embed-macros = { path = "crates/macros", version = "0.1.0-alpha" }
-docker-embed-shared = { path = "crates/shared", version = "0.1.0-alpha" }
-docker-embed-tiny-http-service = { path = "crates/services/embedded/tiny-http-service", version = "0.1.0-alpha" }
-docker-embed-vite-dev-service = { path = "crates/services/dev/vite-dev-service", version = "0.1.0-alpha" }
-docker-embed-muxio-ws-service = { path = "crates/services/embedded/muxio-ws-service", version = "0.1.0-alpha" }
-docker-embed-python-interpreter-service = { path = "crates/services/embedded/python-interpreter-service", version = "0.1.0-alpha" }
-docker-embed-extras = { path = "crates/extras", version = "0.1.0-alpha" }
-oxdock = { version = "0.60.0-alpha", default-features = false }
-proc-macro2 = "1"
-quote = "1"
-serde_json = "1"
-syn = "2"
 
 [package]
 name = "docker-embed"
@@ -33,15 +8,80 @@ repository = "https://github.com/jzombie/rust-docker-embed"
 description = "Build a generic Dockerfile at compile time and embed its exported artifact tree into a Rust binary, via OxDock"
 keywords = ["docker", "embed", "assets", "static-files", "compile-time"]
 categories = ["virtualization", "development-tools"]
+[workspace]
+members = [
+    ".",
+    "crates/extras",
+    "crates/macros",
+    "crates/services/dev/vite-dev-service",
+    "crates/services/embedded/muxio-ws-service",
+    "crates/services/embedded/python-interpreter-service",
+    "crates/services/embedded/tiny-http-service",
+    "crates/shared",
+    "examples/chat",
+    "examples/chat/chat-service-definition",
+    "examples/chat/container/wasm-client",
+    "examples/minimal",
+    "examples/python",
+    "examples/vite-react",
+]
+default-members = [
+    ".",
+    "crates/macros",
+    "crates/shared",
+    "crates/services/embedded/tiny-http-service",
+    "crates/services/embedded/muxio-ws-service",
+    "crates/services/embedded/python-interpreter-service",
+    "crates/services/dev/vite-dev-service",
+    "crates/extras",
+]
+resolver = "2"
 
-[features]
-default = ["cli"]
-cli = ["dep:docker-embed-extras", "docker-embed-extras/cli"]
+[workspace.package]
+version = "0.1.0-alpha"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/jzombie/rust-docker-embed"
+
+[workspace.dependencies]
+docker-embed = { path = ".", version = "0.1.0-alpha" }
+docker-embed-extras = { path = "crates/extras", version = "0.1.0-alpha" }
+docker-embed-macros = { path = "crates/macros", version = "0.1.0-alpha" }
+docker-embed-muxio-ws-service = { path = "crates/services/embedded/muxio-ws-service", version = "0.1.0-alpha" }
+docker-embed-python-interpreter-service = { path = "crates/services/embedded/python-interpreter-service", version = "0.1.0-alpha" }
+docker-embed-shared = { path = "crates/shared", version = "0.1.0-alpha" }
+docker-embed-tiny-http-service = { path = "crates/services/embedded/tiny-http-service", version = "0.1.0-alpha" }
+docker-embed-vite-dev-service = { path = "crates/services/dev/vite-dev-service", version = "0.1.0-alpha" }
+oxdock = { version = "0.60.0-alpha", default-features = false }
+proc-macro2 = "1"
+quote = "1"
+serde_json = "1"
+syn = "2"
+
+[workspace.metadata.release]
+release_branch = "pre-release"
+release_bins = ["docker-embed"]
+release_targets = [
+    "x86_64-unknown-linux-musl",
+    "aarch64-unknown-linux-musl",
+    "aarch64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+    "aarch64-pc-windows-msvc",
+]
+release_artifacts = ["tarball"]
+release_build_args = ["--all-features"]
+release_installer_variant = "generic"
+release_publish_crates_io = true
+release_github_release = true
 
 [[bin]]
 name = "docker-embed"
 path = "src/main.rs"
 required-features = ["cli"]
+
+[features]
+default = ["cli"]
+cli = ["dep:docker-embed-extras", "docker-embed-extras/cli"]
 
 [dependencies]
 docker-embed-extras = { workspace = true, optional = true }

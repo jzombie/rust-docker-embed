@@ -308,8 +308,12 @@ fn guarded_root(manifest_dir: &Path) -> Result<GuardedPath, String> {
             manifest_dir.display()
         )
     })?;
-    GuardedPath::new_root_from_str(text)
-        .map_err(|err| format!("invalid manifest directory {}: {err}", manifest_dir.display()))
+    GuardedPath::new_root_from_str(text).map_err(|err| {
+        format!(
+            "invalid manifest directory {}: {err}",
+            manifest_dir.display()
+        )
+    })
 }
 
 #[cfg(test)]

@@ -5,16 +5,24 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Chat app: Vite + React frontend and Rust/WASM Muxio client built in Docker, talking RPC to the Rust service in the same binary; debug builds proxy to the Vite dev server in Docker, release builds serve the embedded app"
-include = ["src/**/*", "build.rs", "README.md", "container/*", "container/**/*", "container-artifacts/*", "container-artifacts/**/*"]
+include = [
+    "src/**/*",
+    "build.rs",
+    "README.md",
+    "container/*",
+    "container/**/*",
+    "container-artifacts/*",
+    "container-artifacts/**/*",
+]
 publish = false
 
 [dependencies]
 docker-embed.workspace = true
+docker-embed-chat-example-service-definition = { path = "chat-service-definition", version = "0.1.0" }
 docker-embed-extras = { workspace = true, features = ["tiny-http", "proxy", "vite-dev", "muxio-ws", "cli", "chrono", "open"] }
+docker-embed-muxio-ws-service.workspace = true
 docker-embed-tiny-http-service = { workspace = true, features = ["proxy"] }
 docker-embed-vite-dev-service.workspace = true
-docker-embed-muxio-ws-service.workspace = true
-docker-embed-chat-example-service-definition = { path = "chat-service-definition", version = "0.1.0" }
 
 [build-dependencies]
 docker-embed.workspace = true

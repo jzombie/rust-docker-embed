@@ -19,10 +19,10 @@
 
 use std::path::Path;
 
-use docker_embed_extras::clap;
 use clap::Parser;
 #[cfg(not(debug_assertions))]
 use docker_embed::docker_embed;
+use docker_embed_extras::clap;
 #[cfg(not(debug_assertions))]
 use docker_embed_tiny_http_service::serve;
 #[cfg(debug_assertions)]
@@ -49,7 +49,10 @@ docker_embed_tiny_http_service::register_assets!(Assets);
 const DEV: bool = cfg!(debug_assertions);
 
 #[derive(Parser)]
-#[command(version, about = "Serve the embedded Vite + React app over HTTP (debug builds proxy to the Vite dev server in Docker instead)")]
+#[command(
+    version,
+    about = "Serve the embedded Vite + React app over HTTP (debug builds proxy to the Vite dev server in Docker instead)"
+)]
 struct Args {
     /// Address to bind
     #[arg(long, default_value = "127.0.0.1")]
