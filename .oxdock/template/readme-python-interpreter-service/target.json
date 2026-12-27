@@ -1,0 +1,11 @@
+{
+  "targets": [
+    {
+      "name": "readme-python-interpreter-service",
+      "out": "services/embedded/python-interpreter-service/README.md",
+      "values": ".oxdock/template/readme-python-interpreter-service/values.json",
+      "template": ".oxdock/template/readme-python-interpreter-service/README.md.tmpl",
+      "fragments": {}
+    }
+  ]
+}

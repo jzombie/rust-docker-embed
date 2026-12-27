@@ -1,0 +1,11 @@
+{
+  "targets": [
+    {
+      "name": "readme-vite-react-example",
+      "out": "examples/vite-react/README.md",
+      "values": ".oxdock/template/readme-vite-react-example/values.json",
+      "template": ".oxdock/template/readme-vite-react-example/README.md.tmpl",
+      "fragments": {}
+    }
+  ]
+}

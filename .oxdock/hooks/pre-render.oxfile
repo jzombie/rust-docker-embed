@@ -1,0 +1,81 @@
+# Pre-render hook (.oxdock-render.json `hooks.pre`): derives the
+# global values every README template consumes, so a version bump
+# lands in the manifests and the pinned constants only:
+#   version, oxdock_version: [workspace.package] version and the
+#     oxdock workspace dependency version in the root Cargo.toml.
+#   python_version, python_build: the PYTHON_VERSION /
+#     PYTHON_BUILD build args in the python interpreter service.
+#   default_dev_port: DEFAULT_DEV_PORT in the vite dev service.
+# Runs inside oxdock-render before the child assembles, so the
+# values written here are what the render reads.
+IMPORT [STD]
+# Only the non-seeded names: the engine already mirrors PATH, HOME,
+# USERPROFILE, TMPDIR, TEMP/TMP, APPDATA/LOCALAPPDATA, SystemRoot,
+# PATHEXT, etc. from the host at session start (ENV_CONTRACTS seeded
+# defaults). The workspace root is an io override the render host
+# inserts.
+INHERIT_ENV [
+  OXDOCK_WORKSPACE_ROOT
+]
+WORKSPACE LOCAL
+WORKDIR "{{ env:OXDOCK_WORKSPACE_ROOT }}"
+
+LET $manifest: MAP<ANY> = LOAD_TOML("Cargo.toml")
+LET $version: STRING = $manifest.workspace.package.version
+LET $oxdock_version: STRING = $manifest.workspace.dependencies.oxdock.version
+
+LET $python_src: STRING = READ "services/embedded/python-interpreter-service/src/lib.rs"
+LET $python_lines: LIST<STRING> = TEXT_SPLIT($python_src, "\n")
+LET $python_version: STRING = ""
+LET $python_build: STRING = ""
+FOR $line: STRING IN $python_lines {
+  IF TEXT_MATCH($line, "PYTHON_VERSION=") {
+    LET $kv: LIST<STRING> = TEXT_SPLIT($line, "=")
+    LET $csv: LIST<STRING> = TEXT_SPLIT($kv.1, "\"")
+    $python_version = $csv.0
+  }
+  IF TEXT_MATCH($line, "PYTHON_BUILD=") {
+    LET $kvb: LIST<STRING> = TEXT_SPLIT($line, "=")
+    LET $csvb: LIST<STRING> = TEXT_SPLIT($kvb.1, "\"")
+    $python_build = $csvb.0
+  }
+}
+IF $python_version == "" {
+  FAIL "pre-render hook: PYTHON_VERSION not found in python-interpreter-service src/lib.rs"
+}
+IF $python_build == "" {
+  FAIL "pre-render hook: PYTHON_BUILD not found in python-interpreter-service src/lib.rs"
+}
+
+LET $vite_src: STRING = READ "services/dev/vite-dev-service/src/lib.rs"
+LET $vite_lines: LIST<STRING> = TEXT_SPLIT($vite_src, "\n")
+LET $default_dev_port: STRING = ""
+FOR $vline: STRING IN $vite_lines {
+  IF TEXT_MATCH($vline, "pub const DEFAULT_DEV_PORT") {
+    LET $parts: LIST<STRING> = TEXT_SPLIT($vline, "=")
+    LET $fields: LIST<STRING> = TEXT_FIELDS($parts.1)
+    LET $semi: LIST<STRING> = TEXT_SPLIT($fields.0, ";")
+    $default_dev_port = $semi.0
+  }
+}
+IF $default_dev_port == "" {
+  FAIL "pre-render hook: DEFAULT_DEV_PORT not found in vite-dev-service src/lib.rs"
+}
+
+TYPE GLOBAL_VALUES = MAP<
+  default_dev_port: STRING,
+  oxdock_version: STRING,
+  python_build: STRING,
+  python_version: STRING,
+  version: STRING
+>
+LET $values: GLOBAL_VALUES = {
+  default_dev_port: $default_dev_port,
+  oxdock_version: $oxdock_version,
+  python_build: $python_build,
+  python_version: $python_version,
+  version: $version
+}
+LET $json: STRING = TO_JSON($values)
+WRITE ".oxdock/template/_global/values.json" $json
+ECHO_STDERR "pre-render hook: wrote .oxdock/template/_global/values.json"

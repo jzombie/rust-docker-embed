@@ -1,0 +1,11 @@
+{
+  "targets": [
+    {
+      "name": "readme-chat-example",
+      "out": "examples/chat/README.md",
+      "values": ".oxdock/template/readme-chat-example/values.json",
+      "template": ".oxdock/template/readme-chat-example/README.md.tmpl",
+      "fragments": {}
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "targets": [
+    {
+      "name": "readme-macros",
+      "out": "macros/README.md",
+      "values": ".oxdock/template/readme-macros/values.json",
+      "template": ".oxdock/template/readme-macros/README.md.tmpl",
+      "fragments": {}
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "targets": [
+    {
+      "name": "readme-chat-wasm-client",
+      "out": "examples/chat/container/wasm-client/README.md",
+      "values": ".oxdock/template/readme-chat-wasm-client/values.json",
+      "template": ".oxdock/template/readme-chat-wasm-client/README.md.tmpl",
+      "fragments": {}
+    }
+  ]
+}

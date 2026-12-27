@@ -1,0 +1,11 @@
+{
+  "targets": [
+    {
+      "name": "readme-python-example",
+      "out": "examples/python/README.md",
+      "values": ".oxdock/template/readme-python-example/values.json",
+      "template": ".oxdock/template/readme-python-example/README.md.tmpl",
+      "fragments": {}
+    }
+  ]
+}

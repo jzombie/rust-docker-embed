@@ -1,0 +1,11 @@
+{
+  "targets": [
+    {
+      "name": "readme-tiny-http-service",
+      "out": "services/embedded/tiny-http-service/README.md",
+      "values": ".oxdock/template/readme-tiny-http-service/values.json",
+      "template": ".oxdock/template/readme-tiny-http-service/README.md.tmpl",
+      "fragments": {}
+    }
+  ]
+}
