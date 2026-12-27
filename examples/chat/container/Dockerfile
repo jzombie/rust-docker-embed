@@ -40,18 +40,22 @@ RUN apt-get update \
 WORKDIR /src
 COPY --from=rust Cargo.toml ./Cargo.toml
 COPY --from=rust src ./src
-COPY --from=rust macros ./macros
-COPY --from=rust extras ./extras
+COPY --from=rust crates/macros ./crates/macros
+COPY --from=rust crates/shared ./crates/shared
+COPY --from=rust crates/extras ./crates/extras
 COPY --from=rust examples/chat/chat-service-definition ./examples/chat/chat-service-definition
 COPY --from=rust examples/chat/container/wasm-client ./examples/chat/container/wasm-client
 
 # Trim the copied workspace manifest in-image to the crates
 # present (values still come from the real root manifest), and drop
 # any host-local oxdock patch entry, whose path does not exist here
-# (no-op once the patch is gone).
+# (no-op once the patch is gone). The root lists are multiline
+# (cargo-sort), so each sed range replaces the whole list block.
+# TODO: make this trim easier: replace the sed block replacements
+# with a manifest-aware step, or a copy layout that needs no trim.
 RUN sed -i \
-      -e 's|^members = .*|members = [".", "macros", "extras", "examples/chat/chat-service-definition", "examples/chat/container/wasm-client"]|' \
-      -e 's|^default-members = .*|default-members = ["extras", "examples/chat/chat-service-definition", "examples/chat/container/wasm-client"]|' \
+      -e '/^members = \[/,/^\]/{ /^members = \[/s/.*/members = [".", "crates\/macros", "crates\/shared", "crates\/extras", "examples\/chat\/chat-service-definition", "examples\/chat\/container\/wasm-client"]/; /^members = \[/!d; }' \
+      -e '/^default-members = \[/,/^\]/{ /^default-members = \[/s/.*/default-members = ["crates\/extras", "examples\/chat\/chat-service-definition", "examples\/chat\/container\/wasm-client"]/; /^default-members = \[/!d; }' \
       -e '/^\[patch\.crates-io\]/,/^\[/{ /oxdock/d; }' \
       Cargo.toml \
  && cargo build --release --target wasm32-unknown-unknown -p docker-embed-chat-wasm-client \
