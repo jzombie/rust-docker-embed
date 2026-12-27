@@ -1,6 +1,6 @@
 # docker-embed-vite-dev-service
 
-> Part of the docker-embed workspace.
+> Part of the [docker-embed](https://github.com/jzombie/rust-docker-embed) workspace.
 
 Live-reload development for Vite apps embedded with
 `docker-embed`: in debug builds, run the Vite dev server in
@@ -55,4 +55,4 @@ all HTTP serving stays with tiny-http-service.
 
 ## License
 
-`docker-embed-vite-dev-service` is distributed under the terms of the Apache License (Version 2.0).
+`docker-embed-vite-dev-service` is distributed under the terms of either the [MIT License](https://github.com/jzombie/rust-docker-embed/blob/main/LICENSE-MIT) or the [Apache License (Version 2.0)](https://github.com/jzombie/rust-docker-embed/blob/main/LICENSE-APACHE), at your option.

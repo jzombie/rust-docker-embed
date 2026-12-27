@@ -65,11 +65,16 @@ FOR $member: STRING IN $members {
     }
     LET $out_dir: STRING = TEXT_JOIN($kept, "/")
     IF $out_dir == $member_dir {
-      LET $name_values: NAME_VALUES = {
-        name: $name
+      # Only templates consuming $ctx.name get name values;
+      # other targets keep whatever their own values carry.
+      LET $tmpl_src: STRING = READ $t.template
+      IF TEXT_MATCH($tmpl_src, "ctx.name") {
+        LET $name_values: NAME_VALUES = {
+          name: $name
+        }
+        LET $name_json: STRING = TO_JSON($name_values)
+        WRITE $t.values $name_json
       }
-      LET $name_json: STRING = TO_JSON($name_values)
-      WRITE $t.values $name_json
     }
   }
 }
@@ -78,6 +83,9 @@ LET $manifest: MAP<ANY> = LOAD_TOML("Cargo.toml")
 LET $version: STRING = $manifest.workspace.package.version
 LET $oxdock_version: STRING = $manifest.workspace.dependencies.oxdock.version
 LET $workspace: STRING = $manifest.package.name
+LET $workspace_url: STRING = $manifest.package.repository
+LET $license_mit_url: STRING = "{{ $workspace_url }}/blob/main/LICENSE-MIT"
+LET $license_apache_url: STRING = "{{ $workspace_url }}/blob/main/LICENSE-APACHE"
 
 LET $python_src: STRING = READ "services/embedded/python-interpreter-service/src/lib.rs"
 LET $python_lines: LIST<STRING> = TEXT_SPLIT($python_src, "\n")
@@ -119,19 +127,25 @@ IF $default_dev_port == "" {
 
 TYPE GLOBAL_VALUES = MAP<
   default_dev_port: STRING,
+  license_apache_url: STRING,
+  license_mit_url: STRING,
   oxdock_version: STRING,
   python_build: STRING,
   python_version: STRING,
   version: STRING,
-  workspace: STRING
+  workspace: STRING,
+  workspace_url: STRING
 >
 LET $values: GLOBAL_VALUES = {
   default_dev_port: $default_dev_port,
+  license_apache_url: $license_apache_url,
+  license_mit_url: $license_mit_url,
   oxdock_version: $oxdock_version,
   python_build: $python_build,
   python_version: $python_version,
   version: $version,
-  workspace: $workspace
+  workspace: $workspace,
+  workspace_url: $workspace_url
 }
 LET $json: STRING = TO_JSON($values)
 WRITE ".oxdock/template/_global/values.json" $json

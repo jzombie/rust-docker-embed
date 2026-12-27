@@ -1,6 +1,6 @@
 # docker-embed-minimal-example
 
-> Part of the docker-embed workspace.
+> Part of the [docker-embed](https://github.com/jzombie/rust-docker-embed) workspace.
 
 The smallest possible `docker-embed` program: a Dockerfile that
 copies two text files, embedded into a Rust binary at compile
@@ -63,4 +63,4 @@ including serving the embedded files over HTTP.
 
 ## License
 
-`docker-embed-minimal-example` is distributed under the terms of the Apache License (Version 2.0).
+`docker-embed-minimal-example` is distributed under the terms of either the [MIT License](https://github.com/jzombie/rust-docker-embed/blob/main/LICENSE-MIT) or the [Apache License (Version 2.0)](https://github.com/jzombie/rust-docker-embed/blob/main/LICENSE-APACHE), at your option.

@@ -1,6 +1,6 @@
 # docker-embed-extras
 
-> Part of the docker-embed workspace.
+> Part of the [docker-embed](https://github.com/jzombie/rust-docker-embed) workspace.
 
 The shared toolbox of third-party crates for the
 [docker-embed service crates](../services/): axum, tokio, the
@@ -42,4 +42,4 @@ opt into a service that needs them.
 
 ## License
 
-`docker-embed-extras` is distributed under the terms of the Apache License (Version 2.0).
+`docker-embed-extras` is distributed under the terms of either the [MIT License](https://github.com/jzombie/rust-docker-embed/blob/main/LICENSE-MIT) or the [Apache License (Version 2.0)](https://github.com/jzombie/rust-docker-embed/blob/main/LICENSE-APACHE), at your option.

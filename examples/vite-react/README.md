@@ -1,6 +1,6 @@
 # docker-embed-vite-react-example
 
-> Part of the docker-embed workspace.
+> Part of the [docker-embed](https://github.com/jzombie/rust-docker-embed) workspace.
 
 A React + TypeScript app, built inside Docker and served from a
 single Rust binary. No Node.js needed on your machine, in either
@@ -46,4 +46,4 @@ dev server is published on in debug mode.
 
 ## License
 
-`docker-embed-vite-react-example` is distributed under the terms of the Apache License (Version 2.0).
+`docker-embed-vite-react-example` is distributed under the terms of either the [MIT License](https://github.com/jzombie/rust-docker-embed/blob/main/LICENSE-MIT) or the [Apache License (Version 2.0)](https://github.com/jzombie/rust-docker-embed/blob/main/LICENSE-APACHE), at your option.

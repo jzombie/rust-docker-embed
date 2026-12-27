@@ -1,6 +1,6 @@
 # docker-embed-chat-example-service-definition
 
-> Part of the docker-embed workspace.
+> Part of the [docker-embed](https://github.com/jzombie/rust-docker-embed) workspace.
 
 The shared chat RPC contract for the
 [chat example](../README.md): the list of methods the browser and
@@ -24,4 +24,4 @@ it connects to the rest.
 
 ## License
 
-`docker-embed-chat-example-service-definition` is distributed under the terms of the Apache License (Version 2.0).
+`docker-embed-chat-example-service-definition` is distributed under the terms of either the [MIT License](https://github.com/jzombie/rust-docker-embed/blob/main/LICENSE-MIT) or the [Apache License (Version 2.0)](https://github.com/jzombie/rust-docker-embed/blob/main/LICENSE-APACHE), at your option.

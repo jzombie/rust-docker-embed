@@ -1,6 +1,6 @@
 # docker-embed-python-interpreter-service
 
-> Part of the docker-embed workspace.
+> Part of the [docker-embed](https://github.com/jzombie/rust-docker-embed) workspace.
 
 An embedded Python interpreter for your Rust binary.
 
@@ -62,4 +62,4 @@ to the script as-is.
 
 ## License
 
-`docker-embed-python-interpreter-service` is distributed under the terms of the Apache License (Version 2.0).
+`docker-embed-python-interpreter-service` is distributed under the terms of either the [MIT License](https://github.com/jzombie/rust-docker-embed/blob/main/LICENSE-MIT) or the [Apache License (Version 2.0)](https://github.com/jzombie/rust-docker-embed/blob/main/LICENSE-APACHE), at your option.

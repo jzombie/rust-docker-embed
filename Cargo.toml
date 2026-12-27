@@ -25,6 +25,8 @@ syn = "2"
 name = "docker-embed"
 version.workspace = true
 edition.workspace = true
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/jzombie/rust-docker-embed"
 description = "Build a generic Dockerfile at compile time and embed its exported artifact tree into a Rust binary, via OxDock"
 
 [dependencies]

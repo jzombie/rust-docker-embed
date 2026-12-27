@@ -1,6 +1,6 @@
 # docker-embed-tiny-http-service
 
-> Part of the docker-embed workspace.
+> Part of the [docker-embed](https://github.com/jzombie/rust-docker-embed) workspace.
 
 Serve files embedded by [`docker-embed`](../../../) over HTTP, in
 one call.
@@ -57,4 +57,4 @@ generated accessor's `iter`/`get`.
 
 ## License
 
-`docker-embed-tiny-http-service` is distributed under the terms of the Apache License (Version 2.0).
+`docker-embed-tiny-http-service` is distributed under the terms of either the [MIT License](https://github.com/jzombie/rust-docker-embed/blob/main/LICENSE-MIT) or the [Apache License (Version 2.0)](https://github.com/jzombie/rust-docker-embed/blob/main/LICENSE-APACHE), at your option.

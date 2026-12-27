@@ -1,6 +1,6 @@
 # docker-embed-muxio-ws-service
 
-> Part of the docker-embed workspace.
+> Part of the [docker-embed](https://github.com/jzombie/rust-docker-embed) workspace.
 
 [Muxio](https://github.com/jzombie/rust-muxio) RPC over a WebSocket, for talking from a browser (or any
 WebSocket client) to Rust code running in the same binary.
@@ -57,4 +57,4 @@ Dependencies (axum, tokio, the Muxio crates) come from
 
 ## License
 
-`docker-embed-muxio-ws-service` is distributed under the terms of the Apache License (Version 2.0).
+`docker-embed-muxio-ws-service` is distributed under the terms of either the [MIT License](https://github.com/jzombie/rust-docker-embed/blob/main/LICENSE-MIT) or the [Apache License (Version 2.0)](https://github.com/jzombie/rust-docker-embed/blob/main/LICENSE-APACHE), at your option.
