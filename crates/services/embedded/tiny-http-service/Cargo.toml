@@ -5,6 +5,8 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Tiny HTTP service for assets embedded by docker-embed, powered by axum (generic over the generated accessor type)"
+keywords = ["http-server", "static-files", "assets", "axum", "embed"]
+categories = ["web-programming", "network-programming"]
 
 [features]
 proxy = ["docker-embed-extras/proxy"]

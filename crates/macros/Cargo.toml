@@ -5,6 +5,8 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Proc-macro implementation of docker-embed: generates the OxDock script that docker-builds and embeds an artifact tree"
+keywords = ["proc-macro", "docker", "embed", "codegen", "compile-time"]
+categories = ["virtualization", "development-tools"]
 
 [lib]
 proc-macro = true

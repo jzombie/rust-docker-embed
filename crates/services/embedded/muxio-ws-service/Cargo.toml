@@ -5,6 +5,8 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Serve a sync Muxio RPC server over an axum WebSocket: channel bridge, per-connection handler registration, and a notification registry"
+keywords = ["muxio", "rpc", "websocket", "axum", "realtime"]
+categories = ["network-programming", "web-programming"]
 
 [dependencies]
 docker-embed-extras = { workspace = true, features = ["muxio-ws"] }

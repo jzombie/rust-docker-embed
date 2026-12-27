@@ -5,6 +5,8 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Embedded Python interpreter, instantiated on the host: extract the embedded CPython tree to a temp dir and spawn it natively"
+keywords = ["python", "interpreter", "embedded", "cpython", "scripting"]
+categories = ["api-bindings"]
 
 [dependencies]
 docker-embed.workspace = true

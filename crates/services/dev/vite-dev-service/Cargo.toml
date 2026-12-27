@@ -5,6 +5,8 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Debug-build Vite dev server support for docker-embed apps: build and run the dev server in Docker directly (callers proxy to it via docker-embed-tiny-http-service)"
+keywords = ["vite", "dev-server", "docker", "proxy", "hmr"]
+categories = ["development-tools", "virtualization", "web-programming"]
 
 [dependencies]
 docker-embed-extras = { workspace = true, features = ["vite-dev"] }
