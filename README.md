@@ -1,15 +1,48 @@
 # docker-embed
 
-**Build a Dockerfile during `cargo build` and embed the result in
-your Rust binary.**
+**Docker in your Cargo build chain: build a Dockerfile while
+Rust compiles, and bake the files it produces into your binary.**
 
-If you already have a Dockerfile that produces a static site, a WASM
-module, a program with asset files, or any other file tree, this crate
-runs that build while Rust compiles and bakes the output into your
-binary as static data. At runtime your program needs no Docker, no
-Node, and no files from disk: the bytes are inside the executable.
+`docker-embed` runs a Dockerfile build during `cargo build` and
+embeds the files it produces in your executable: a website, a
+WASM module, a script, a folder of assets, anything your
+Dockerfile produces. At runtime your program needs no Docker, no
+Node, and no files on disk: the bytes are inside the binary.
 
-Add the crate to your `Cargo.toml`:
+The concept is simple: Docker builds your assets, and Rust
+handles servicing them. [Optional service crates](services/)
+already cover the common jobs (serve over HTTP, run an
+embedded Python interpreter, live-reload dev proxy, RPC over a
+WebSocket); you add whichever you need as a plain dependency.
+
+## Docker in your Cargo build chain
+
+`cargo build` drives Docker, in two modes:
+
+- **Dev mode (`cargo run`)**: Docker *runs* your app in a
+  container while you develop. The
+  [Vite example](examples/vite-react/README.md) is the model:
+  `docker run` serves the Vite dev server with HMR, so edits
+  reload live in your browser.
+- **Release mode (`cargo build --release`)**: Docker *builds*
+  your assets at compile time and embeds them into the binary,
+  producing a single self-contained executable. Publish that
+  binary as-is: no Docker, no Node, and no asset files to ship
+  alongside it.
+
+## Embed something in three files
+
+Your crate needs a `container/` folder holding the Dockerfile and
+everything it builds from:
+
+```dockerfile
+FROM scratch
+COPY index.html /index.html
+COPY robots.txt /robots.txt
+```
+
+(This workspace's root `container/` is exactly that.) Add the
+crate to your `Cargo.toml`:
 
 ```toml
 [dependencies]
@@ -19,7 +52,7 @@ docker-embed = "0.1.0-alpha"
 docker-embed = "0.1.0-alpha"
 ```
 
-Then invoke the macro in your code:
+Then invoke the macro once in your code:
 
 ```rust
 use docker_embed::docker_embed;
@@ -39,14 +72,9 @@ let index = SiteAssets::get("dist/index.html").unwrap();
 # let _ = std::fs::remove_dir_all(".docker-embed");
 ```
 
-Changing a file in the Docker context rebuilds Docker
-automatically. Two mechanisms cooperate: the macro emits a
-dependency reference to each tracked context file (the same
-dep-info mechanism `include_bytes!` uses), so editing an existing
-file under `container/` recompiles the crate even with no
-`build.rs`; and a one-line `build.rs` in your crate root (the
-directory containing `Cargo.toml`) watches the whole context
-directory, so brand-new files are caught too:
+Finally, add a one-line `build.rs` so brand-new files in
+`container/` are noticed too (edits to existing files are caught
+even without it):
 
 ```rust
 fn main() {
@@ -54,233 +82,131 @@ fn main() {
 }
 ```
 
-Either way the crate recompiles, the stored fingerprint mismatches,
-Docker re-runs, and the new output is embedded. Without the
-`build.rs`, a brand-new file added on its own (nothing else
-changed) is missed until the next recompile for another reason,
-because Cargo only watches files listed when the macro last ran;
-files over 32 MiB and `node_modules/`, `target/`, `.git/`, and
-staging directories are likewise only fingerprinted, not tracked,
-whenever the expansion runs.
+That is the whole trick. `cargo build` now runs Docker, embeds
+the exported files, and `SiteAssets::get("dist/index.html")`
+hands you the bytes. The smallest runnable version lives in
+[`examples/minimal/`](examples/minimal/README.md):
 
-## What is OxDock?
+```sh
+cargo run -p docker-embed-minimal-example
+# embedded: dist/hello.txt
+# embedded: dist/sub/data.txt
+# hello.txt: hello from docker (embedded at compile time)
+```
 
-OxDock is a separate Rust library for build-time scripting. A small
-script DSL runs inside a proc macro while Rust compiles. The script
-can run host commands (here, `docker build`), copy files into a
-staging directory, and OxDock then generates a Rust accessor type
-whose `get`/`iter` methods return the staged files from static
-tables in your binary, each with the SHA-256 recorded when it was
-staged.
+## Serve it over HTTP (optional)
 
-`docker-embed` writes that script for you from simple parameters,
-and adds safety checks (see below). You never need to read or write
-OxDock code to use this crate, and nothing OxDock does runs at
-program runtime: no container is started or left running.
+Embedding gets you the bytes; serving them is three lines with
+the companion crate [`docker-embed-tiny-http-service`](services/embedded/tiny-http-service/README.md):
 
-## The Dockerfile contract
+```rust,ignore
+docker_embed::docker_embed! { name: Assets, context: "container" }
+docker_embed_tiny_http_service::register_assets!(Assets);
 
-`docker build --output type=local,dest=…` exports the **target
-stage's entire filesystem** to a directory on the host. Your
-Dockerfile must therefore end with a stage that contains exactly the
-files you want embedded (or pass `target:` naming such a stage):
+fn main() {
+    docker_embed_tiny_http_service::serve::<Assets>("127.0.0.1", 3000, "dist").unwrap();
+}
+```
+
+You get correct content types, cache headers, and single-page-app
+fallback for free. See [its README](services/embedded/tiny-http-service/README.md) for details.
+
+## How rebuilding works
+
+- **First build** (or after deleting `container-artifacts/`):
+  Docker runs. This is the only time Docker is required.
+- **Later builds**: if nothing in `container/` changed, Docker is
+  skipped and the already-built files are embedded as-is.
+- **Edit a file in `container/`** and rebuild: Docker runs again
+  and the new output is embedded. No manual steps.
+- Force a rebuild any time with
+  `OXDOCK_EMBED_FORCE_REBUILD=1 cargo build`.
+
+One rule for your Dockerfile: `docker-embed` embeds the **last
+stage's whole filesystem** (it builds with
+`docker build --output type=local`). So end with a stage holding
+exactly the files you want, usually a `scratch` export stage:
 
 ```dockerfile
 FROM scratch AS export
 COPY --from=build /app/dist/ /
 ```
 
-Anything in that stage gets embedded; nothing else does. This works
-for any build that produces files: a Vite or Hugo site, a Go binary
-plus assets, generated WASM, protobuf output, or a single file copy
-with `FROM scratch` (see `examples/minimal/`).
+Anything in that stage ends up in your binary; nothing else does.
 
-## Fields
+## Options
 
-All fields are optional except `context:`. Fields may appear in any
-order; duplicates and unknown fields are compile errors.
+All fields are optional except `context:`. Unknown or duplicated
+fields are compile errors.
 
 | Field | Default | Meaning |
 |---|---|---|
-| `name` | `Assets` | Generated embedded-assets struct |
-| `context` | (required) | Manifest-relative Docker build context directory; `"."` is the crate root |
-| `out_dir` | `"container-artifacts"` | Staging directory for the exported tree and its fingerprint hash, manifest-relative |
-| `dockerfile` | `"Dockerfile"` | Path relative to `context` |
-| `dest` | `"dist"` | Single-segment export directory name; Docker writes `.docker-embed/<dest>/` at the crate root (outside `context`), and assets are keyed `<dest>/…` in the binary |
-| `tag` | `<package>-docker-embed-<name>` | Image tag for the build (package name baked in at expansion) |
-| `target` | Dockerfile's last stage | `docker build --target` |
-| `platform` | host default | `docker build --platform` |
-| `build_args` | `[]` | `--build-arg` values, in order; `{{ env:NAME }}` templates expand |
-| `docker_args` | `[]` | Verbatim extra `docker build` argv (escape hatch: `--pull`, `--network=none`, `--secret …`) |
-| `inherit_env` | `[]` | Host env vars made available to `{{ env:NAME }}` templates; deduplicated, in listed order |
-| `assert_contains` | none | `(file, needle)` or list of pairs `[("a", "x"), ("b", "y")]`; fail the compile unless each `<dest>/<file>` contains its `needle` |
+| `name` | `Assets` | Name of the generated embedded-assets struct |
+| `context` | (required) | Folder holding your Dockerfile; `"."` is the crate root |
+| `out_dir` | `"container-artifacts"` | Where built files are staged on disk between builds |
+| `dockerfile` | `"Dockerfile"` | Dockerfile path, relative to `context` |
+| `dest` | `"dist"` | Asset keys start with `<dest>/…`, e.g. `dist/index.html` |
+| `tag` | auto | Image tag for the build |
+| `target` | last stage | Build a named stage instead |
+| `platform` | host default | `--platform` value |
+| `build_args` | `[]` | `--build-arg` values; `{{ env:NAME }}` templates expand |
+| `docker_args` | `[]` | Extra verbatim `docker build` arguments |
+| `inherit_env` | `[]` | Host env vars available to `{{ env:NAME }}` templates |
+| `assert_contains` | none | Fail the compile unless a file contains the given text |
 
-Paths are manifest-relative, forward-slash only, and may not contain
-`..` segments. `dest` must be one segment. Validation failures are
-macro compile errors pointing at the offending literal.
+## Examples and helper crates
 
-## How your build runs
+| Folder | What it shows | Run it |
+|---|---|---|
+| [`examples/minimal/`](examples/minimal/README.md) | The smallest embed: two text files | `cargo run -p docker-embed-minimal-example` |
+| [`examples/vite-react/`](examples/vite-react/README.md) | A React app built in Docker, served from the binary; debug builds get a live dev server with hot reload | `cargo run -p docker-embed-vite-react-example` |
+| [`examples/chat/`](examples/chat/README.md) | A chat app: React frontend talking to the Rust in the same binary over RPC | `cargo run -p docker-embed-chat-example` |
+| [`examples/python/`](examples/python/README.md) | A Python app whose interpreter *and* script are embedded; runs with no host Python | `cargo run -p docker-embed-python-example` |
+| [`services/embedded/tiny-http-service/`](services/embedded/tiny-http-service/README.md) | Serve embedded files over HTTP | crate, used by the examples above |
+| [`services/embedded/python-interpreter-service/`](services/embedded/python-interpreter-service/README.md) | Extract and run an embedded Python interpreter | crate, used by `examples/python` |
+| [`services/embedded/muxio-ws-service/`](services/embedded/muxio-ws-service/README.md) | Muxio RPC over a WebSocket, with live notifications | crate, used by `examples/chat` |
+| [`services/dev/vite-dev-service/`](services/dev/vite-dev-service/README.md) | Runs a Vite dev server in Docker for debug builds | crate, used by the Vite examples |
+| [`extras/`](extras/README.md) | Where all third-party dependencies are pinned, behind opt-in features | crate, mostly internal |
+| [`macros/`](macros/README.md) | The proc-macro implementation | crate, internal |
 
-At compile time, the generated script:
+Vite examples behave differently per profile, with no flags to
+remember: **debug builds** (`cargo run`) proxy to a Vite dev
+server running in Docker, so edits reload live; **release builds**
+(`cargo run --release`) serve the embedded app and need neither
+Docker nor Node at runtime.
 
-1. Checks that the `docker` CLI is on the host `PATH`, and fails the
-   compile with an install hint if it is not. The Docker daemon must
-   be running; `docker build` errors surface as compile errors.
-2. Deletes the previous export directory, **only** when it carries
-   the `.docker-embed-export` marker file written after every
-   successful build. If `dest` pointed at a real source directory,
-   deletion is refused instead of erasing your sources.
-3. Runs `docker build --output type=local,dest=.docker-embed/<dest>`
-   against your real checkout. There is no `docker run` and no
-   `docker cp`.
-4. Copies only the exported tree into the staging directory
-   (`container-artifacts/` by default) under `<dest>/…` keys, removes the
-   marker copy, and runs the optional `assert_contains` check. The
-   generated accessor then embeds those staged files.
+## Publishing a crate that uses this
 
-### Caching: when Docker re-runs
+People building your crate downstream may have no Docker, so a
+published crate ships the staged `container-artifacts/` tree and
+downstream builds embed it without running Docker. Build once
+locally so the tree exists, force-include it with `include`
+patterns in your `Cargo.toml`, then publish. Two supported flows:
 
-Before running anything, OxDock computes a fingerprint: a hash of
-the generated script plus the contents of every file in your build
-context. The hash is stored in `container-artifacts/.oxdock_hash`. If a
-rebuild finds the same fingerprint and the staged files still
-present, Docker is skipped entirely and the staged files are reused.
-Editing any file in the context changes the fingerprint and re-runs
-the Docker build. Force a rebuild at any time with:
+- **Committed tree**: commit `container-artifacts/` and publish
+  normally (add `--no-verify` to skip the rebuild check).
+- **Uncommitted tree**: gitignore `container-artifacts/`, keep the
+  `include` patterns, and publish with
+  `cargo publish --allow-dirty --no-verify`. Nothing builds at
+  publish time; a fresh clone regenerates the tree with Docker on
+  first build.
 
-```sh
-OXDOCK_EMBED_FORCE_REBUILD=1 cargo build
-```
+Crates that are never published can simply gitignore both
+`container-artifacts/` and `.docker-embed/` and regenerate them
+locally.
 
-Consequences worth knowing:
+## Good to know
 
-- **The export lives outside the context.** Docker writes to
-  `.docker-embed/<dest>/` at the crate root, never inside your
-  `context`, so the tree being fingerprinted is pure inputs.
-  Gitignore `.docker-embed/` (build output, regenerated on rebuild).
-- **Keep host-side clutter out of the context.** A `node_modules/`
-  or `target/` directory inside `context` changes the fingerprint
-  whenever it changes. Note that `.dockerignore` only trims what is
-  sent to Docker; it does not exclude paths from the fingerprint.
-- **Nested package directories are excluded.** A directory under
-  the context holding a `Cargo.toml` (a nested crate) is left out
-  of the fingerprint, matching cargo packaging, which excludes
-  nested crates from the published package: the packaged tree
-  therefore validates downstream. Editing files inside a nested
-  crate does not by itself re-run the Docker build; force one
-  with `OXDOCK_EMBED_FORCE_REBUILD=1` when it matters. The
-  fingerprint anchors are derived from the Dockerfile's own
-  COPY sources, expanded over the context tree minus entries
-  your `.gitignore`/`.dockerignore` excludes and nested package
-  directories, so the anchored set is the shipped input set in
-  both trees.
-- **Context changes are tracked two ways.** The macro emits
-  dep-info references to tracked context files (edits re-run the
-  expansion even with no `build.rs`), and the one-line `build.rs`
-  watch above additionally catches brand-new files by watching the
-  whole directory. (Size cap and exclusions as noted above.)
-- **Publishing.** People building your crate from the registry may
-  have no Docker daemon, and their source tree may be read-only, so
-  a published crate must ship the staged `container-artifacts/` tree (with its
-  `.oxdock_hash`) in its package. Downstream builds then validate
-  the fingerprint and embed the staged files without running Docker.
-  To ship it, build your crate first so `container-artifacts/` exists on disk,
-  and force-include it via `include` patterns (the examples here do).
-  Publishing
-  itself never needs to build the container source: with the tree
-  committed and its fingerprint current, the expansion validates the
-  hash and embeds the staged files directly, and
-  `cargo publish --no-verify` skips even the verification compile of
-  the packaged crate, uploading the committed tree as-is. If instead
-  you already have the built tree from elsewhere (say a prebuilt
-  interpreter you do not want in version control), gitignore
-  `container-artifacts/`, keep the `include` patterns, generate the
-  tree locally once, and publish with
-  `cargo publish --allow-dirty --no-verify`: the tree uploads
-  uncommitted and nothing builds at publish time. The tradeoff is
-  that the published version then exists only on the registry; a
-  fresh clone regenerates the tree with Docker on first build.
-  Committing is required for a plain `cargo publish` with default
-  settings: Cargo refuses to package shipped files that are not
-  committed (unless `--allow-dirty` is passed), and a fresh clone
-  would not contain a gitignored `container-artifacts/` at all. Commit
-  rebuilds in their own commit, separate from source changes, so
-  generated blobs never bury source diffs in review. Crates that
-  are never published can simply gitignore `container-artifacts/` and
-  `.docker-embed/` and regenerate them locally.
-
-## What this crate deliberately does not do
-
-- **Run containers at runtime.** Nothing here starts containers
-  after compile time. Extracting files from arbitrary prebuilt
-  images (as opposed to building a Dockerfile's export stage) is
-  also out of scope.
-- **Provide a dev server.** Live-reload proxies and HMR forwarding
-  remain your application's job (this workspace's service layer
-  provides the pieces: `docker-embed-tiny-http-service`'s generic
-  proxy fallback and `docker-embed-vite-dev-service`, which builds
-  and runs a Vite dev server in Docker directly for debug builds).
-- **Serve the files.** This crate embeds bytes and gives you
-  `get`/`iter`. For the common case, this workspace also contains
-  `docker-embed-tiny-http-service` (`services/embedded/tiny-http-service/`),
-  a small HTTP server crate (built on axum) that serves an embedded
-  tree behind a synchronous `serve(host, port, prefix)` call, with
-  content types, ETag revalidation, immutable caching for hashed
-  asset files, and SPA fallback (its `EmbeddedAssets` lookup trait
-  is the surface `docker_embed!`-generated accessor types
-  register against, via `register_assets!`). For debug
-  builds of Vite apps, `docker-embed-vite-dev-service`
-  (`services/dev/vite-dev-service/`) builds and runs the Vite dev
-  server in Docker directly; callers proxy to it with
-  tiny-http-service's proxy fallback (HMR included), so the same
-  binary serves embedded assets in release and live sources in
-  debug. The service crates' third-party dependencies all derive
-  from the `docker-embed-extras` crate (`extras/`), a base crate
-  that re-exports them behind opt-in features (`tiny-http`,
-  `proxy`, `vite-dev`, `muxio-ws`, `muxio-rpc-service`,
-  `muxio-wasm`, `cli`, `chrono`, `open`): `::axum`, `::tokio`,
-  `::mime_guess`, and `::percent_encoding` with tiny-http;
-  `::reqwest`, `::tokio_tungstenite`, and `::futures_util` with
-  proxy; `::futures_executor`, `::futures_util`, and the Muxio
-  crates with muxio-ws; `::oxdock` with vite-dev;
-  `::muxio_rpc_service` and `::bitcode` with muxio-rpc-service
-  and `::muxio_wasm_rpc_client`, `::js_sys`, `::wasm_bindgen`, and
-  `::wasm_bindgen_futures` with muxio-wasm (the crates a shared
-  contract and WASM client use, so a Muxio bump edits only
-  `extras/Cargo.toml`); and `::clap`, `::chrono`, `::open` under
-  their own features. The services depend on extras for
-  those crates (so tiny-http-service's `proxy` feature is just
-  `docker-embed-extras/proxy`), and consuming binaries take their
-  axum/tokio/clap/etc. types from extras the same way, so no
-  crate but extras declares those dependencies; the core
-  `docker-embed` crate stays free of them.
-
-## Examples in this repo
-
-All examples are workspace members but not default members
-(building them runs `docker build`; debug builds of the Vite
-examples are the exception: they embed nothing and proxy to the
-Vite dev server in Docker instead, with HMR), so build them by
-package name:
-
-```sh
-# Vite + React app, built in Docker and served from the binary.
-# Debug builds proxy to the Vite dev server in Docker (HMR);
-# release builds serve the embedded app.
-cargo run -p docker-embed-vite-react-example
-cargo run -p docker-embed-vite-react-example --release
-cargo run -p docker-embed-vite-react-example -- --port 8080
-
-# Chat app: frontend talks Muxio RPC to the Rust service in the same
-# binary. Debug builds proxy to the Vite dev server in Docker
-# (live reload, /rpc stays local); release builds serve the
-# embedded app.
-cargo run -p docker-embed-chat-example
-cargo run -p docker-embed-chat-example --release
-
-# Minimal scratch-Dockerfile fixture
-cargo run -p docker-embed-minimal-example
-```
+- Nothing here runs containers at runtime: embedding happens
+  entirely at compile time, and no container is left running.
+- Keep clutter out of `container/`: a host-side `node_modules/`
+  or `target/` folder there counts as changed input and re-runs
+  Docker. Generated/export folders live outside the context
+  (`.docker-embed/`) for this reason; gitignore them.
+- Under the hood, a small build-script library (OxDock) runs the
+  `docker build`, stages the files, and generates the accessor
+  struct. You never need to read or write OxDock code to use this
+  crate.
 
 ## Tests
 
@@ -288,15 +214,3 @@ cargo run -p docker-embed-minimal-example
 cargo test            # unit tests + e2e fixture (skips without Docker)
 ```
 
-The e2e test builds `examples/minimal/` (a `FROM scratch` Dockerfile
-in its `container/` context) through the real macro, then edits a
-file inside the context and asserts the fingerprint invalidates
-and the new bytes are embedded.
-It needs a running Docker daemon and skips cleanly without one.
-
-## Status
-
-0.1.0-alpha, pre-release, not yet published to crates.io. Built on
-`oxdock = "0.58.0-alpha"`, whose version this crate tracks. License
-is to be set before publishing (the sibling OxDock crates use
-Apache-2.0).

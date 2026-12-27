@@ -1,3 +1,4 @@
+#![doc = include_str!("../README.md")]
 //! Non-core dependency base for `docker-embed`, kept out of the core
 //! crate so the embedding macro stays dependency-light. This crate
 //! holds no service logic of its own: it re-exports every

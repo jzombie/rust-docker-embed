@@ -542,6 +542,7 @@ dependencies = [
 name = "docker-embed-macros"
 version = "0.1.0-alpha"
 dependencies = [
+ "docker-embed",
  "proc-macro2",
  "quote",
  "serde_json",
@@ -583,6 +584,7 @@ dependencies = [
 name = "docker-embed-tiny-http-service"
 version = "0.1.0-alpha"
 dependencies = [
+ "docker-embed",
  "docker-embed-extras",
 ]
 

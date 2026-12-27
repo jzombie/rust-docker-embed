@@ -1,18 +1,11 @@
 # docker-embed-tiny-http-service
 
-A tiny HTTP service for assets embedded by
-[`docker-embed`](../../), powered by axum underneath: this crate
-owns only the embedded-assets semantics (prefix resolution,
-traversal rejection, SPA fallback, ETag/cache policy) while axum
-handles HTTP transport. Extracted from the `examples/vite-react`
-showcase so any embedded tree can be served without vendoring
-resolution logic into every binary.
+Serve files embedded by [`docker-embed`](../../../) over HTTP, in
+one call.
 
-```sh
-cargo add docker-embed-tiny-http-service   # once published; path dep for now
-```
+Embed your files, register the generated type, serve it:
 
-```rust
+```rust,no_run
 use docker_embed_tiny_http_service::serve;
 
 docker_embed::docker_embed! {
@@ -26,15 +19,36 @@ fn main() {
 }
 ```
 
-What you get: correct `Content-Type`/`Content-Length`,
-`ETag`/`If-None-Match` from each asset's OxDock SHA-256, immutable
-caching for hashed `assets/` files, `no-cache` otherwise, SPA
-fallback to `index.html` for extensionless paths, and traversal
-rejection, all served by axum, behind a synchronous `serve` API
-(it builds its own tokio runtime, so callers stay in plain
-`fn main()`). Listing or otherwise inventorying the embedded
-tree is your binary's own concern via the generated accessor's
-`iter`/`get`.
+That's a working static-file server for your embedded tree:
+correct content types, cache headers, and single-page-app
+fallback, with no async boilerplate in your `main` (this crate
+runs its own tokio runtime under the hood, on top of axum).
 
-Outgrow it? Drop down to axum directly with your own handler;
-the assets still come from the same generated `Assets::get`.
+## What you get
+
+- Correct `Content-Type` and `Content-Length` for every file.
+- `ETag`/`If-None-Match` revalidation from each file's hash, so
+  browsers re-download only when content actually changed.
+- Long-lived caching for hashed asset files (the kind Vite emits
+  under `assets/`), `no-cache` for everything else.
+- SPA fallback: unknown extensionless paths serve `index.html`.
+- Path traversal is rejected; requests can't escape the embedded
+  tree.
+
+Listing what's inside the tree is your binary's own job, via the
+generated accessor's `iter`/`get`.
+
+## Advanced bits
+
+- **Your own routes first.** `serve` is a shortcut. For custom
+  endpoints (an RPC WebSocket, say), compose the router pieces
+  yourself: serve your routes merged with `assets_router`, and
+  explicit routes win over the asset fallback. The
+  [chat example](../../../examples/chat/README.md) shows this.
+- **Dev-mode proxy.** With the `proxy` feature, `proxy_router`
+  forwards everything to a dev server (HTTP and the HMR
+  WebSocket included), which is how the Vite examples give you
+  live reload in debug builds. See
+  [`docker-embed-vite-dev-service`](../../dev/vite-dev-service/README.md).
+- **Outgrow it?** Drop down to axum directly with your own
+  handler; the files still come from the same generated `get`.

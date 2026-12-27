@@ -1,187 +1,110 @@
-# docker-embed-chat-example
+# Chat example
 
-A chat app whose Vite + React frontend (with a Rust/WASM Muxio
-client) is built inside Docker at compile time, embedded into the
-Rust binary by `docker_embed!`, and talks Muxio RPC over a WebSocket
-to the Rust service in the same binary. Messages sent in one
-browser are pushed live to every other connected browser.
-
-The build profile alone selects the mode:
+A chat app in one Rust binary: a React frontend talks to the
+Rust server in the same binary over a WebSocket. Open it in two
+browser windows: messages (and typing notices) appear live in the
+other one.
 
 ```sh
-cargo run -p docker-embed-chat-example            # debug: dev mode
+cargo run -p docker-embed-chat-example            # debug: live dev mode
 cargo run -p docker-embed-chat-example --release  # release: embedded app
 ```
 
-## Development mode (debug builds)
+The binary opens your browser at http://127.0.0.1:3000
+(`--no-open` turns that off). No other process to start.
 
-`cargo run` embeds nothing and runs no Docker build at compile
-time. Instead the binary:
+## Debug vs release
 
-1. Builds and runs the Vite dev server directly in Docker via
-   `docker-embed-vite-dev-service`: the Dockerfile's `build`
-   stage with `container/frontend/` bind-mounted over `/app`, an
-   anonymous `node_modules` volume, and the generated WASM glue
-   copied into a tmpfs at `src/wasm`.
-2. Serves on its own port (default 3000) with
-   `docker-embed-tiny-http-service`'s proxy fallback to that dev
-   server (HMR WebSocket included), and opens your browser there.
-3. Still answers `/rpc` itself, so the WASM client keeps talking
-   to this Rust service while you edit.
+The build profile picks the mode; there are no mode flags.
 
-Edit files under `container/frontend/` and the browser updates in
-place: no restart, no `cargo build`, no host Node.js. Ctrl-C stops
-both the proxy and the dev container.
+- **Debug** (`cargo run`): nothing is embedded. The binary
+  starts the Vite dev server in a Docker container with your
+  frontend sources mounted in, proxies to it (hot reload
+  included), and still answers `/rpc` itself — so you can edit
+  the frontend and see changes instantly, while the WASM client
+  keeps talking to the local Rust service. No host Node.js.
+- **Release** (`cargo run --release`): Docker builds everything
+  at compile time (the Rust/WASM client, then the production
+  frontend, type-check included) and embeds it in the binary.
+  Runtime needs no Docker and no Node.
 
-Notes:
+Edit-and-see-it rules of thumb: frontend edits need nothing but
+a browser refresh in debug mode. Dependency changes
+(`package.json`) need a restart. Rust changes (server, WASM
+client, or the shared contract) need a restart in debug mode,
+and a rebuild in release mode as usual.
 
-- Changing `package.json` dependencies needs a restart so the
-  direct `docker build` reruns the `npm ci` layer.
-- Vite dev transpiles without type-checking. Run `cargo build`
-  (release embed, below) whenever you want Docker to execute
-  `tsc -b` over the app; type errors fail that build.
-- After changing Rust in `container/wasm-client/` or
-  `chat-service-definition/`, just restart the binary: the
-  `docker build` rebuilds the WASM client and the startup copy
-  puts the fresh glue into `src/wasm/`.
-
-## Production mode (release builds)
-
-`cargo run --release` (or `cargo build --release`):
-
-1. `docker_embed!` in `src/assets.rs` runs
-   `docker build --output type=local,dest=.docker-embed/dist`
-   against `container/`. Inside the image, a Rust stage builds
-   the WASM Muxio client with `wasm-bindgen --target web`, then
-   `npm ci` + `npm run build` (`tsc -b && vite build`) produce
-   the app. The Dockerfile's final scratch export stage holds
-   exactly Vite's `dist/` tree.
-2. The exported tree is staged to `container-artifacts/` and baked into the
-   binary as `dist/...` assets. At runtime nothing is read from
-   disk, and no Docker/Node is needed.
-3. This binary serves the embedded app and the `/rpc` service;
-   browser-open can be disabled with `--no-open`.
-
-Options: `--host`, `--port` (default 3000),
-`--no-open`, `--list` (embedded files; in a debug build it just
-explains that nothing is embedded), `--dev-port`
-(debug builds only), `--help`.
-
-## How the pieces fit together
+## How the pieces fit
 
 ```
-container/                  Docker build context (the embed fingerprint)
-├── Dockerfile              wasm-build + node build + scratch export
-├── wasm-client/            Rust/WASM Muxio client for the browser
-└── frontend/               Vite + React + TS app: src/rpc.ts glue,
-                            src/hooks/ (chat/author/typing), src/components/
-                            (header, message list/item, typing, form),
-                            src/lib/ (author-name storage, message times)
+container/                  Docker build context
+├── Dockerfile              builds the WASM client + frontend, exports the app
+├── wasm-client/            Rust/WASM client for the browser (see its README)
+└── frontend/               Vite + React + TypeScript app
 
-chat-service-definition/    shared Muxio RPC contract (bitcode), a sibling
-                            crate outside the context; it reaches the
-                            WASM stage as the additional build context
-                            `rust`
-
-src/main.rs                 thin entry point: module declarations + run()
-src/app.rs                  CLI-to-server wiring: embedded serving
-                            (release) or dev proxy fallback (debug)
-                            on one port, /rpc always local
-src/assets.rs               docker_embed! (release) SiteAssets
-src/cli.rs                  clap options
-src/dev.rs                  debug-mode Vite dev container start
-src/handlers.rs             /rpc WebSocket + Muxio chat handlers
-src/state.rs                shared chat history (seq, stamps, cap)
-src/usernames.rs            generated username service
-container-artifacts/dist/              generated by release builds (gitignored)
+chat-service-definition/    the shared RPC contract both sides compile against
+src/                        the Rust binary: server, routes, CLI, chat state
 ```
 
-- **Shared contract** (`chat-service-definition`): both sides
-  depend on one crate (`SendChatMessage`, `ChatMessageNotification`,
-  `GetRecentMessages`, `SetTyping`/`TypingChanged`,
-  `GenerateUsername`), so client/server mismatches are compile
-  errors. Serialization is `bitcode`; Muxio frames the transport.
-- **Browser side**: `src/rpc.ts` owns the WebSocket to `/rpc`,
-  pumps bytes to the WASM client's static bridge, and forwards
-  server notifications to React. History comes from
-  `GetRecentMessages` on (re)connect; the UI dedupes by sequence
-  number.
-- **Binary side**: the axum app is composed in `src/app.rs`
-  from the service layer: `assets_router::<SiteAssets>("dist")`
-  merged with the `/rpc` WebSocket route, served by
-  `serve_router`. The `/rpc` handler delegates to
-  `docker-embed-muxio-ws-service`, which bridges the async
-  WebSocket to `muxio-sync-rpc-server` over channels and keeps
-  the connection registry for notifications; handlers registered
-  in `src/handlers.rs` use `src/state.rs`, which stamps each
-  message (seq, epoch ms, its own UTC offset) and keeps the last
-  100 in memory, then call
-  `ChatMessageNotification` on every other connection. Typing
-  notices are relayed, never stored.
-- **Dev proxy**: debug builds swap the asset router for
-  `docker-embed-tiny-http-service`'s proxy fallback (reqwest for
-  HTTP, tokio-tungstenite relay for the HMR WebSocket) to the dev
-  server managed by `docker-embed-vite-dev-service`. Explicit
-  routes win over fallbacks, so `/rpc` stays local in both modes.
+- **Shared contract** ([`chat-service-definition/`](chat-service-definition/README.md)):
+  both sides compile against one crate describing the methods
+  (`SendChatMessage`, `GetRecentMessages`, typing notices,
+  username generation), so client/server mismatches are compile
+  errors.
+- **Browser side**: the frontend's RPC glue pumps WebSocket
+  bytes to the WASM client and surfaces server notifications to
+  React. On (re)connect it fetches recent history; the UI
+  de-duplicates by sequence number.
+- **Binary side**: one axum app serves the embedded app (or the
+  debug proxy) and the `/rpc` WebSocket on a single port, via
+  [`docker-embed-tiny-http-service`](../../services/embedded/tiny-http-service/README.md)
+  and [`docker-embed-muxio-ws-service`](../../services/embedded/muxio-ws-service/README.md).
+  Explicit routes win over fallbacks, so `/rpc` stays local in
+  both modes. Chat state (history, timestamps) lives in memory
+  in `src/state.rs`; typing notices are relayed, never stored.
+- **Debug dev server**: started and stopped by the binary via
+  [`docker-embed-vite-dev-service`](../../services/dev/vite-dev-service/README.md);
+  Ctrl-C stops both the proxy and the container.
+
+Options: `--host`, `--port` (default 3000), `--no-open`, `--list`
+(what's embedded; release builds only), `--dev-port` (debug
+only), `--help`.
 
 ## Prerequisites
 
-- Rust, and Docker Desktop/Engine **running** (the release embed
-  shells out to `docker`; debug dev mode builds/runs the Vite
-  container directly via `docker-embed-vite-dev-service`)
-- First-build network access (base images, npm packages, crates)
-
-No host Node.js is needed in either mode.
+Rust, and Docker running (release builds shell out to it at
+compile time; debug mode builds/runs the dev container). First
+builds need network access for base images and packages. No host
+Node.js in either mode.
 
 ## Tests
 
 ```sh
-cargo test -p docker-embed-chat-example            # dev-mode unit tests
-cargo test -p docker-embed-chat-example --release  # + embedded-asset tests
-cargo test -p docker-embed-chat-example-service-definition     # contract round-trips
+cargo test -p docker-embed-chat-example                            # dev-mode unit tests
+cargo test -p docker-embed-chat-example --release                  # + embedded-asset tests
+cargo test -p docker-embed-chat-example-service-definition         # contract round-trips
 ```
 
-Embedded-asset tests are compiled only in release builds, because
-debug builds embed nothing by design.
+Embedded-asset tests compile only in release builds, since debug
+builds embed nothing by design.
 
 ## Publishing
 
-This crate is publishable together with the workspace: one
-workspace publish (in dependency order) ships `docker-embed`,
-`docker-embed-tiny-http-service`, `docker-embed-vite-dev-service`,
-`docker-embed-muxio-ws-service`,
-`docker-embed-chat-example-service-definition`
-(the sibling contract crate, which this crate depends on by
-path+version), and this crate. `docker-embed-chat-wasm-client` is
-Docker-only (`publish = false`); the WASM is compiled inside the
-container from the local sources during development builds.
-
-The contract crate sits outside the Docker context, supplied to
-the WASM stage as the additional build context `rust`
-(`docker_args` in `src/assets.rs` for release builds; the
-debug-mode `docker build` in `docker-embed-vite-dev-service`
-passes the same context); the WASM client crate lives inside
-`container/`. The fingerprint anchors are derived from the
-Dockerfile's COPY sources (see the docker-embed docs), minus
-ignored entries and the nested WASM client crate, which cargo
-packaging drops downstream. `container-artifacts/` (with its
-`.oxdock_hash`) is gitignored and force-included in the package,
-like the vite-react example. Generate it locally first
-(`cargo build --release`) so it is current, then publish with
-`cargo publish --allow-dirty --no-verify` (see the docker-embed
-publishing notes): nothing builds at publish time, and a registry
-build validates the fingerprint against the packaged tree and
-embeds the shipped assets without running Docker. A fresh clone
-regenerates the tree with Docker on first build.
+This example publishes together with its companion crates (core
+crate, services, contract crate, then this crate; the WASM
+client stays inside Docker). Its `container-artifacts/` tree is
+gitignored and
+force-included in the package: generate it with
+`cargo build --release`, then publish with
+`cargo publish --allow-dirty --no-verify` so nothing builds at
+publish time (see the [main README](../../README.md)). A fresh
+clone regenerates the tree with Docker on first build.
 
 ## Troubleshooting
 
-- **`docker not found` / daemon errors** - install Docker
-  Desktop/Engine and start it; release builds fail with that hint
-  at compile time, debug builds when the binary builds/runs the
-  Vite container.
-- **Stale dev page after editing Rust WASM code** - restart the
-  binary so the direct `docker build` rebuilds the WASM client
-  (see Development mode notes).
-- **Browser didn't open** - the URL is printed first; `--no-open`
-  disables the attempt, and a failed open is only a warning.
+- **`docker not found` / daemon errors** — install Docker
+  Desktop/Engine and start it.
+- **Stale page after editing Rust WASM code** — restart the
+  binary so the WASM client rebuilds.
+- **Browser didn't open** — the URL is printed first; that's the
+  address to visit.

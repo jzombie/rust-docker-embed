@@ -1,3 +1,4 @@
+#![doc = include_str!("../README.md")]
 //! Embedded Python interpreter, instantiated on the host.
 //!
 //! This crate owns the interpreter: its container fetches a

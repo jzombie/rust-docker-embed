@@ -1,3 +1,4 @@
+#![doc = include_str!("../README.md")]
 //! Serve a sync Muxio RPC server over an axum WebSocket.
 //!
 //! The sync server (`muxio-sync-rpc-server`) speaks blocking

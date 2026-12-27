@@ -1,3 +1,4 @@
+#![doc = include_str!("../README.md")]
 //! Proc-macro implementation behind `docker_embed!`.
 //!
 //! The macro parses a small, fixed-shape parameter set, validates it,

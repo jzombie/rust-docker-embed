@@ -1,3 +1,4 @@
+#![doc = include_str!("../README.md")]
 //! Browser-side Muxio RPC client, compiled to WebAssembly.
 //!
 //! The browser owns the WebSocket; JavaScript glue (`src/rpc.ts` in

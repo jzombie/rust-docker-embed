@@ -1,3 +1,4 @@
+#![doc = include_str!("../README.md")]
 //! Shared Muxio service contract for this example: an event-driven
 //! chat room, using plain RPC in both directions (no streaming).
 //!

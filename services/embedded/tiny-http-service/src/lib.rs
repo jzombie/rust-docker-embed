@@ -1,3 +1,4 @@
+#![doc = include_str!("../README.md")]
 //! Serve `docker-embed` assets over HTTP, powered by axum.
 //!
 //! axum owns HTTP transport; this crate owns only the

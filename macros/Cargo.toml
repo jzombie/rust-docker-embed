@@ -7,6 +7,9 @@ description = "Proc-macro implementation of docker-embed: generates the OxDock s
 [lib]
 proc-macro = true
 
+[dev-dependencies]
+docker-embed.workspace = true
+
 [dependencies]
 proc-macro2.workspace = true
 quote.workspace = true

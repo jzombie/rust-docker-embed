@@ -1,3 +1,4 @@
+#![doc = include_str!("../README.md")]
 //! Automatic Vite dev-server support for debug builds.
 //!
 //! The caller owns the mode choice (typically `cfg!(debug_assertions)`):

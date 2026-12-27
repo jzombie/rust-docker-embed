@@ -1,0 +1,20 @@
+# docker-embed-chat-wasm-client
+
+The browser-side half of the [chat example](../../README.md),
+written in Rust and compiled to WebAssembly inside Docker: it
+makes the RPC calls defined by
+[chat-service-definition](../../chat-service-definition/README.md)
+from the React frontend.
+
+JavaScript owns the WebSocket; a small glue file
+(`container/frontend/src/rpc.ts`) pumps bytes between the socket
+and this module. Outgoing calls (send a message, fetch history)
+are surfaced to TypeScript as Promises; incoming server
+notifications (someone else's new message) are forwarded to a
+JavaScript callback the glue provides.
+
+This crate is never published on its own (`publish = false`): it
+lives inside the Docker build context and is compiled by the
+container from these local sources on the way to the embedded
+frontend. See the [chat README](../../README.md) for the whole
+picture.
