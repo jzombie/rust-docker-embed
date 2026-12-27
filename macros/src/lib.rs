@@ -51,7 +51,14 @@ const DEFAULT_OUT_DIR: &str = "container-artifacts";
 /// runs for any other reason).
 const MAX_TRACKED_FILE_BYTES: u64 = 32 * 1024 * 1024;
 
-fn generate_tokens(norm: &Normalized) -> TokenStream2 {
+/// Build the `oxdock_embed!` script tokens.
+///
+/// - `manifest_dir`: consumer crate root used to derive
+///   fingerprint anchors from its Dockerfile.
+/// - `None` selects the legacy whole-context anchor; unit
+///   tests pass it so the crate's own `container/` doctest
+///   fixture cannot change the expected script.
+fn generate_tokens(norm: &Normalized, manifest_dir: Option<&Path>) -> TokenStream2 {
     let span = Span::call_site();
     let lit = |value: &str| LitStr::new(value, span);
 
@@ -109,17 +116,14 @@ fn generate_tokens(norm: &Normalized) -> TokenStream2 {
     let plain_src_lit = lit("{{ $DIST_DIR }}");
     let dest_template_lit = lit("{{ $DEST_SEGMENT }}");
 
-    let anchor_steps: Vec<TokenStream2> = match std::env::var_os("CARGO_MANIFEST_DIR").and_then(
-        |md| {
-            let manifest_dir = PathBuf::from(md);
-            let context_abs = manifest_dir.join(&norm.context);
-            let dockerfile_abs = context_abs.join(&norm.dockerfile);
-            let skip_abs = manifest_dir.join(&norm.out_dir);
-            let ignores = IgnoreRules::load(&manifest_dir, &context_abs);
-            let files = fingerprint_files(&context_abs, &dockerfile_abs, &skip_abs, &ignores);
-            if files.is_empty() { None } else { Some(files) }
-        },
-    ) {
+    let anchor_steps: Vec<TokenStream2> = match manifest_dir.and_then(|manifest_dir| {
+        let context_abs = manifest_dir.join(&norm.context);
+        let dockerfile_abs = context_abs.join(&norm.dockerfile);
+        let skip_abs = manifest_dir.join(&norm.out_dir);
+        let ignores = IgnoreRules::load(manifest_dir, &context_abs);
+        let files = fingerprint_files(&context_abs, &dockerfile_abs, &skip_abs, &ignores);
+        if files.is_empty() { None } else { Some(files) }
+    }) {
         Some(files) => files
             .iter()
             .map(|rel| {
@@ -245,7 +249,8 @@ fn expand_inner(input: &MacroInput) -> syn::Result<TokenStream2> {
     // Explicit LOCAL root at the consumer manifest (#465 R2). The
     // root field stays out of the script text, so the fingerprint
     // (hence vendored staging validation) is location-independent.
-    let root_field = match std::env::var_os("CARGO_MANIFEST_DIR") {
+    let manifest_dir = std::env::var_os("CARGO_MANIFEST_DIR").map(PathBuf::from);
+    let root_field = match &manifest_dir {
         Some(manifest_dir) => {
             let root_lit = LitStr::new(&manifest_dir.to_string_lossy(), Span::call_site());
             quote!(root: #root_lit,)
@@ -253,7 +258,7 @@ fn expand_inner(input: &MacroInput) -> syn::Result<TokenStream2> {
         None => quote!(),
     };
     // Emit braced DSL, not a string literal.
-    let script_inner = generate_tokens(&norm);
+    let script_inner = generate_tokens(&norm, manifest_dir.as_deref());
     let script: TokenStream2 = proc_macro2::TokenTree::Group(proc_macro2::Group::new(
         proc_macro2::Delimiter::Brace,
         script_inner,
@@ -1298,7 +1303,7 @@ mod tests {
     fn script_for(input: &str) -> String {
         let parsed = parse(input);
         let norm = Normalized::validate(&parsed).expect("validate");
-        generate_tokens(&norm).to_string()
+        generate_tokens(&norm, None).to_string()
     }
 
     /// Whitespace-insensitive contains: token-stream rendering puts
