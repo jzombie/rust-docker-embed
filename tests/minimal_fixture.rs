@@ -39,8 +39,12 @@ fn copy_tree(src: &Path, dst: &Path, depth: usize) {
     for entry in fs::read_dir(src).expect("read fixture dir") {
         let entry = entry.expect("fixture dir entry");
         if depth == 0
-            && ["target", "container-artifacts", ".docker-embed"]
-                .contains(&entry.file_name().to_string_lossy().as_ref())
+            && [
+                "target",
+                docker_embed::DEFAULT_OUT_DIR,
+                docker_embed::SCRATCH_DIR,
+            ]
+            .contains(&entry.file_name().to_string_lossy().as_ref())
         {
             continue;
         }

@@ -480,6 +480,7 @@ version = "0.1.0-alpha"
 dependencies = [
  "docker-embed-extras",
  "docker-embed-macros",
+ "docker-embed-paths",
  "oxdock",
 ]
 
@@ -545,6 +546,7 @@ name = "docker-embed-macros"
 version = "0.1.0-alpha"
 dependencies = [
  "docker-embed",
+ "docker-embed-paths",
  "proc-macro2",
  "quote",
  "serde_json",
@@ -564,6 +566,10 @@ version = "0.1.0-alpha"
 dependencies = [
  "docker-embed-extras",
 ]
+
+[[package]]
+name = "docker-embed-paths"
+version = "0.1.0-alpha"
 
 [[package]]
 name = "docker-embed-python-example"

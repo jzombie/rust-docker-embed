@@ -1,0 +1,5 @@
+[package]
+name = "docker-embed-paths"
+version.workspace = true
+edition.workspace = true
+description = "Shared on-disk location constants for docker-embed: the single definition of the scratch, staging, marker, and image-tag names"

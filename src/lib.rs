@@ -1,7 +1,11 @@
 #![doc = include_str!("../README.md")]
 
 pub use docker_embed_macros::docker_embed;
+pub use docker_embed_paths::{DEFAULT_OUT_DIR, IMAGE_TAG_MARKER, MARKER_FILE, SCRATCH_DIR};
 pub use oxdock::oxdock_embed;
+
+#[cfg(feature = "cli")]
+pub mod clean;
 
 use std::path::Path;
 

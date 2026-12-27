@@ -195,6 +195,31 @@ Crates that are never published can simply gitignore both
 `container-artifacts/` and `.docker-embed/` and regenerate them
 locally.
 
+## Cleaning up
+
+Builds leave two regenerable trees per crate on disk: the scratch
+export (`.docker-embed/`) and the staging tree
+(`container-artifacts/`). The `docker-embed` binary removes them
+(the `cli` feature, on by default, builds it):
+
+```sh
+docker-embed clean              # search the current directory tree
+docker-embed clean examples services
+docker-embed clean --dry-run    # report only, remove nothing
+docker-embed clean --images     # also remove build images
+```
+
+Details:
+
+- The search is recursive from each given path (default `.`);
+  `target/` and `.git/` subtrees are pruned, and symlinks are
+  never followed.
+- `--images` removes images whose repository contains
+  `-docker-embed-` (the default `tag` shape). Custom tags are
+  left alone; remove those with `docker rmi`.
+- Without the binary, the same sweep runs from Rust as
+  `docker_embed::clean::clean(&options)`.
+
 ## Good to know
 
 - Nothing here runs containers at runtime: embedding happens

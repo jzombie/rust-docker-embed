@@ -1,6 +1,6 @@
 [workspace]
-members = [".", "macros", "services/embedded/tiny-http-service", "services/embedded/muxio-ws-service", "services/embedded/python-interpreter-service", "services/dev/vite-dev-service", "extras", "examples/minimal", "examples/vite-react", "examples/chat", "examples/chat/chat-service-definition", "examples/chat/container/wasm-client", "examples/python"]
-default-members = [".", "macros", "services/embedded/tiny-http-service", "services/embedded/muxio-ws-service", "services/embedded/python-interpreter-service", "services/dev/vite-dev-service", "extras"]
+members = [".", "macros", "paths", "services/embedded/tiny-http-service", "services/embedded/muxio-ws-service", "services/embedded/python-interpreter-service", "services/dev/vite-dev-service", "extras", "examples/minimal", "examples/vite-react", "examples/chat", "examples/chat/chat-service-definition", "examples/chat/container/wasm-client", "examples/python"]
+default-members = [".", "macros", "paths", "services/embedded/tiny-http-service", "services/embedded/muxio-ws-service", "services/embedded/python-interpreter-service", "services/dev/vite-dev-service", "extras"]
 resolver = "2"
 
 [workspace.package]
@@ -10,6 +10,7 @@ edition = "2024"
 [workspace.dependencies]
 docker-embed = { path = ".", version = "0.1.0-alpha" }
 docker-embed-macros = { path = "macros", version = "0.1.0-alpha" }
+docker-embed-paths = { path = "paths", version = "0.1.0-alpha" }
 docker-embed-tiny-http-service = { path = "services/embedded/tiny-http-service", version = "0.1.0-alpha" }
 docker-embed-vite-dev-service = { path = "services/dev/vite-dev-service", version = "0.1.0-alpha" }
 docker-embed-muxio-ws-service = { path = "services/embedded/muxio-ws-service", version = "0.1.0-alpha" }
@@ -29,8 +30,19 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/jzombie/rust-docker-embed"
 description = "Build a generic Dockerfile at compile time and embed its exported artifact tree into a Rust binary, via OxDock"
 
+[features]
+default = ["cli"]
+cli = ["dep:docker-embed-extras", "docker-embed-extras/cli"]
+
+[[bin]]
+name = "docker-embed"
+path = "src/main.rs"
+required-features = ["cli"]
+
 [dependencies]
+docker-embed-extras = { workspace = true, optional = true }
 docker-embed-macros.workspace = true
+docker-embed-paths.workspace = true
 oxdock.workspace = true
 
 [dev-dependencies]
