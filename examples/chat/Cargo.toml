@@ -6,6 +6,7 @@ license.workspace = true
 repository.workspace = true
 description = "Chat app: Vite + React frontend and Rust/WASM Muxio client built in Docker, talking RPC to the Rust service in the same binary; debug builds proxy to the Vite dev server in Docker, release builds serve the embedded app"
 include = ["src/**/*", "build.rs", "README.md", "container/*", "container/**/*", "container-artifacts/*", "container-artifacts/**/*"]
+publish = false
 
 [dependencies]
 docker-embed.workspace = true
