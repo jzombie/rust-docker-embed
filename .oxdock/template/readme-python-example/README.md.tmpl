@@ -18,7 +18,7 @@ Linux, or Windows hosts alike.
 
 ```sh
 cargo run -p docker-embed-python-example
-curl http://127.0.0.1:5000/
+curl http://127.0.0.1:{{ $global.python_example_port }}/
 # {"service": "embedded-python", "message": "hello from the embedded Python app"}
 ```
 

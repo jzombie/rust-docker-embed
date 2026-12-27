@@ -6,6 +6,7 @@
 #   python_version, python_build: the PYTHON_VERSION /
 #     PYTHON_BUILD build args in the python interpreter service.
 #   vite_dev_port: DEFAULT_DEV_PORT in the vite dev service.
+#   python_example_port: PORT in the python example app.
 # It also regenerates each crate template's values.json: the
 # crates are enumerated from [workspace] members in the root
 # manifest, each member's [package] name feeds its template's
@@ -110,6 +111,20 @@ IF $python_build == "" {
   FAIL "pre-render hook: PYTHON_BUILD not found in python-interpreter-service src/lib.rs"
 }
 
+LET $python_app_src: STRING = READ "examples/python/container/app.py"
+LET $python_app_lines: LIST<STRING> = TEXT_SPLIT($python_app_src, "\n")
+LET $python_example_port: STRING = ""
+FOR $pline: STRING IN $python_app_lines {
+  IF TEXT_MATCH($pline, "PORT =") {
+    LET $port_parts: LIST<STRING> = TEXT_SPLIT($pline, "=")
+    LET $port_fields: LIST<STRING> = TEXT_FIELDS($port_parts.1)
+    $python_example_port = $port_fields.0
+  }
+}
+IF $python_example_port == "" {
+  FAIL "pre-render hook: PORT not found in python example app.py"
+}
+
 LET $vite_src: STRING = READ "crates/services/dev/vite-dev-service/src/lib.rs"
 LET $vite_lines: LIST<STRING> = TEXT_SPLIT($vite_src, "\n")
 LET $vite_dev_port: STRING = ""
@@ -131,6 +146,7 @@ TYPE GLOBAL_VALUES = MAP<
   license_mit_url: STRING,
   oxdock_version: STRING,
   python_build: STRING,
+  python_example_port: INT,
   python_version: STRING,
   version: STRING,
   workspace: STRING,
@@ -142,6 +158,7 @@ LET $values: GLOBAL_VALUES = {
   license_mit_url: $license_mit_url,
   oxdock_version: $oxdock_version,
   python_build: $python_build,
+  python_example_port: INT($python_example_port),
   python_version: $python_version,
   version: $version,
   workspace: $workspace,

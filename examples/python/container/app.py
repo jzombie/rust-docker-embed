@@ -2,6 +2,8 @@ import json
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
+PORT = 5000
+
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -26,7 +28,7 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     print(
         f"hello from embedded Python {sys.version.split()[0]} "
-        f"({sys.platform}), serving on http://127.0.0.1:5000",
+        f"({sys.platform}), serving on http://127.0.0.1:{PORT}",
         flush=True,
     )
-    HTTPServer(("127.0.0.1", 5000), Handler).serve_forever()
+    HTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
