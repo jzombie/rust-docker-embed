@@ -78,7 +78,7 @@ release_targets = [
 release_artifacts = ["tarball"]
 release_build_args = ["--all-features"]
 release_installer_variant = "generic"
-release_publish_crates_io = false # TODO: Re-enable
+release_publish_crates_io = false # TODO: Re-enable after https://github.com/jzombie/rust-oxdock/issues/467 lands
 release_github_release = true
 
 [[bin]]
