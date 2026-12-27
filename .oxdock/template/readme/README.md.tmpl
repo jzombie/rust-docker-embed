@@ -197,6 +197,14 @@ patterns in your `Cargo.toml`, then publish. Two supported flows:
   publish time; a fresh clone regenerates the tree with Docker on
   first build.
 
+> [!NOTE]
+> Only if `container-artifacts/` is shipped (force-included
+> above) does the downloaded package build on another machine
+> without Docker, and then only as long as the container inputs
+> are unchanged: the fingerprint matches the shipped staged
+> tree. Changing those inputs breaks the match, and Docker runs
+> again.
+
 Crates that are never published can simply gitignore both
 `container-artifacts/` and `.docker-embed/` and regenerate them
 locally.
