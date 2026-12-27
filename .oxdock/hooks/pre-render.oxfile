@@ -3,6 +3,14 @@
 # lands in the manifests and the pinned constants only:
 #   version, oxdock_version: [workspace.package] version and the
 #     oxdock workspace dependency version in the root Cargo.toml.
+#   oxdock_render_version: the running oxdock-render's version
+#     (`oxdock-render --version`), so the generated
+#     docs-freshness workflow pins the setup action to the
+#     renderer that produced it — upgrading the local binary
+#     and re-rendering bumps the CI pin, and CI (which installs
+#     the pinned release) re-renders to identical bytes.
+#     Distinct from oxdock_version (the library dependency
+#     version, which runs ahead of released renderers).
 #   python.version, python.build: the PYTHON_VERSION /
 #     PYTHON_BUILD build args in the python interpreter service.
 #   vite.dev_port: DEFAULT_DEV_PORT in the vite dev service.
@@ -140,9 +148,17 @@ IF $vite_dev_port == "" {
   FAIL "pre-render hook: DEFAULT_DEV_PORT not found in vite-dev-service src/lib.rs"
 }
 
+LET $render_ver: STRING = RUN ["oxdock-render", "--version"]
+LET $ver_fields: LIST<STRING> = TEXT_FIELDS($render_ver)
+LET $oxdock_render_version: STRING = $ver_fields.1
+IF $oxdock_render_version == "" {
+  FAIL "pre-render hook: could not parse oxdock-render version from '{{ $render_ver }}'"
+}
+
 TYPE GLOBAL_VALUES = MAP<
   license_apache_url: STRING,
   license_mit_url: STRING,
+  oxdock_render_version: STRING,
   oxdock_version: STRING,
   python: MAP<
     build: STRING,
@@ -159,6 +175,7 @@ TYPE GLOBAL_VALUES = MAP<
 LET $values: GLOBAL_VALUES = {
   license_apache_url: $license_apache_url,
   license_mit_url: $license_mit_url,
+  oxdock_render_version: $oxdock_render_version,
   oxdock_version: $oxdock_version,
   python: {
     build: $python_build,
