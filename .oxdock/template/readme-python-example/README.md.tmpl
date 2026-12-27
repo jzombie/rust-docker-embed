@@ -18,7 +18,7 @@ Linux, or Windows hosts alike.
 
 ```sh
 cargo run -p docker-embed-python-example
-curl http://127.0.0.1:{{ $global.python_example_port }}/
+curl http://127.0.0.1:{{ $global.python.example_port }}/
 # {"service": "embedded-python", "message": "hello from the embedded Python app"}
 ```
 
@@ -33,8 +33,8 @@ the Python app.
 
 The CPython distribution is the `PYTHON_VERSION` /
 `PYTHON_BUILD` build-arg pair in the `docker_embed!` invocation
-in the service's `src/lib.rs` (currently {{ $global.python_version }} from build
-{{ $global.python_build }}), with the triple taken from the host target via the
+in the service's `src/lib.rs` (currently {{ $global.python.version }} from build
+{{ $global.python.build }}), with the triple taken from the host target via the
 service's `build.rs`. Change the version pair there and
 rebuild; keep it on a supported CPython from a current
 python-build-standalone release.

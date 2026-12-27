@@ -3,10 +3,10 @@
 # lands in the manifests and the pinned constants only:
 #   version, oxdock_version: [workspace.package] version and the
 #     oxdock workspace dependency version in the root Cargo.toml.
-#   python_version, python_build: the PYTHON_VERSION /
+#   python.version, python.build: the PYTHON_VERSION /
 #     PYTHON_BUILD build args in the python interpreter service.
-#   vite_dev_port: DEFAULT_DEV_PORT in the vite dev service.
-#   python_example_port: PORT in the python example app.
+#   vite.dev_port: DEFAULT_DEV_PORT in the vite dev service.
+#   python.example_port: PORT in the python example app.
 # It also regenerates each crate template's values.json: the
 # crates are enumerated from [workspace] members in the root
 # manifest, each member's [package] name feeds its template's
@@ -141,26 +141,34 @@ IF $vite_dev_port == "" {
 }
 
 TYPE GLOBAL_VALUES = MAP<
-  vite_dev_port: INT,
   license_apache_url: STRING,
   license_mit_url: STRING,
   oxdock_version: STRING,
-  python_build: STRING,
-  python_example_port: INT,
-  python_version: STRING,
+  python: MAP<
+    build: STRING,
+    example_port: INT,
+    version: STRING
+  >,
   version: STRING,
+  vite: MAP<
+    dev_port: INT
+  >,
   workspace: STRING,
   workspace_url: STRING
 >
 LET $values: GLOBAL_VALUES = {
-  vite_dev_port: INT($vite_dev_port),
   license_apache_url: $license_apache_url,
   license_mit_url: $license_mit_url,
   oxdock_version: $oxdock_version,
-  python_build: $python_build,
-  python_example_port: INT($python_example_port),
-  python_version: $python_version,
+  python: {
+    build: $python_build,
+    example_port: INT($python_example_port),
+    version: $python_version
+  },
   version: $version,
+  vite: {
+    dev_port: INT($vite_dev_port)
+  },
   workspace: $workspace,
   workspace_url: $workspace_url
 }
