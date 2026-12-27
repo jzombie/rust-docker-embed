@@ -2,6 +2,8 @@
 name = "docker-embed-muxio-ws-service"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "Serve a sync Muxio RPC server over an axum WebSocket: channel bridge, per-connection handler registration, and a notification registry"
 
 [dependencies]

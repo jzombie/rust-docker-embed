@@ -2,6 +2,8 @@
 name = "docker-embed-extras"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "Non-core docker-embed dependency base: opt-in re-exports of axum, tokio, futures, reqwest, the Muxio crates, oxdock, mime_guess, percent-encoding, clap, chrono, open, tar, flate2, and tempfile, for the docker-embed service crates and consuming binaries"
 
 [features]

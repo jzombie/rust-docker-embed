@@ -2,6 +2,8 @@
 name = "docker-embed-macros"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "Proc-macro implementation of docker-embed: generates the OxDock script that docker-builds and embeds an artifact tree"
 
 [lib]

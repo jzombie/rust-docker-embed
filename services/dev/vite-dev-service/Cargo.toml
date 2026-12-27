@@ -2,6 +2,8 @@
 name = "docker-embed-vite-dev-service"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "Debug-build Vite dev server support for docker-embed apps: build and run the dev server in Docker directly (callers proxy to it via docker-embed-tiny-http-service)"
 
 [dependencies]

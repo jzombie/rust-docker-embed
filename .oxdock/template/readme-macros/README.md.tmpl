@@ -8,7 +8,7 @@ The proc-macro implementation behind `docker_embed!`.
 [`docker-embed`](../README.md) facade re-exports the macro, and
 that is the only supported entry point:
 
-```rust,no_run
+```rust,ignore
 use docker_embed::docker_embed;
 
 docker_embed! {

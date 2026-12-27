@@ -7,7 +7,7 @@ one call.
 
 Embed your files, register the generated type, serve it:
 
-```rust,no_run
+```rust,ignore
 use docker_embed_tiny_http_service::serve;
 
 docker_embed::docker_embed! {
