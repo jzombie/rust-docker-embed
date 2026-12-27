@@ -51,6 +51,3 @@ oxdock.workspace = true
 
 [dev-dependencies]
 docker-embed-extras = { workspace = true, features = ["test-util"] }
-
-[patch.crates-io]
-oxdock = { path = "../oxdock-rs/oxdock" }

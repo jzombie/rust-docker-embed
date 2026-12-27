@@ -6,10 +6,10 @@
 //! The fixture is copied to a tempdir and run there, so the
 //! in-tree example is never mutated. Only the copy's manifest
 //! needs fixing (next to its rewrite below): workspace
-//! inheritance and the workspace-root `[patch]` do not apply
-//! outside the workspace. The cargo target dir stays the
-//! fixture's own, reusing dependency builds. Skips cleanly when
-//! no Docker daemon answers `docker info`.
+//! inheritance does not apply outside the workspace. The cargo
+//! target dir stays the fixture's own, reusing dependency
+//! builds. Skips cleanly when no Docker daemon answers
+//! `docker info`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -90,9 +90,8 @@ fn minimal_fixture_rebuilds_when_context_file_changes() {
     copy_tree(&fixture, &staged, 0);
 
     // Standalone manifest for the copy: spell out the inherited
-    // version/edition and the docker-embed path dep, add an
-    // empty `[workspace]` (own root), and redeclare the root
-    // manifest's oxdock patch when there is one.
+    // version/edition and the docker-embed path dep, and add an
+    // empty `[workspace]` (own root).
     let root_manifest = fs::read_to_string(root.join("Cargo.toml")).expect("read root manifest");
     let edition = root_manifest
         .lines()
@@ -117,17 +116,6 @@ fn minimal_fixture_rebuilds_when_context_file_changes() {
             &format!("docker-embed = {{ path = {} }}", toml_path(&root)),
         );
     manifest.push_str("\n[workspace]\n");
-    if let Some(line) = root_manifest
-        .lines()
-        .find(|line| line.contains("oxdock") && line.contains("path"))
-        && let Some(raw) = line.split('"').nth(1)
-        && root.join(raw).is_dir()
-    {
-        manifest.push_str(&format!(
-            "\n[patch.crates-io]\noxdock = {{ path = {} }}\n",
-            toml_path(&root.join(raw))
-        ));
-    }
     fs::write(staged.join("Cargo.toml"), manifest).expect("write staged manifest");
 
     let target_dir = fixture.join("target");

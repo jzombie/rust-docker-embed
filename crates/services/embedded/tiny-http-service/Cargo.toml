@@ -14,5 +14,3 @@ proxy = ["docker-embed-extras/proxy"]
 [dependencies]
 docker-embed-extras = { workspace = true, features = ["tiny-http"] }
 
-[dev-dependencies]
-docker-embed.workspace = true

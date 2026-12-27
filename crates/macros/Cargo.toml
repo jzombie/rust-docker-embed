@@ -11,9 +11,6 @@ categories = ["virtualization", "development-tools"]
 [lib]
 proc-macro = true
 
-[dev-dependencies]
-docker-embed.workspace = true
-
 [dependencies]
 docker-embed-shared.workspace = true
 proc-macro2.workspace = true
