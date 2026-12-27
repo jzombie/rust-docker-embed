@@ -25,7 +25,7 @@
 //!    `<dest>/…` keys, strip the marker back out, and
 //!    optionally assert the exported tree contains an expected file.
 
-use docker_embed_paths::{
+use docker_embed_shared::{
     DEFAULT_OUT_DIR, IMAGE_TAG_MARKER, MARKER_FILE, SCRATCH_DIR, scratch_dir_for_out_dir,
 };
 use proc_macro::TokenStream;
@@ -37,7 +37,7 @@ use syn::{Ident, LitStr, Token};
 use syn::{bracketed, parenthesized};
 
 // Location names (scratch dir, default staging dir, marker
-// file, image-tag marker) are defined once in docker-embed-paths
+// file, image-tag marker) are defined once in docker-embed-shared
 // and shared with the facade crate, so macro, core, and clean
 // cannot drift apart.
 
@@ -157,7 +157,7 @@ fn generate_tokens(norm: &Normalized, manifest_dir: Option<&Path>) -> TokenStrea
     };
 
     // Scratch exports mirror nested staging subdirs; the
-    // mirroring rule lives in docker-embed-paths.
+    // mirroring rule lives in docker-embed-shared.
     let scratch_parent = lit(&scratch_dir_for_out_dir(&norm.out_dir));
 
     quote! {

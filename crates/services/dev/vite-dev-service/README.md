@@ -54,7 +54,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 Then serve [`docker-embed-tiny-http-service`](../../embedded/tiny-http-service/README.md)'s
 proxy fallback to `127.0.0.1:5173` under your own routes. The
-[Vite examples](../../../examples/vite-react/README.md) are complete
+[Vite examples](../../../../examples/vite-react/README.md) are complete
 working versions; this crate owns only the container lifecycle,
 all HTTP serving stays with tiny-http-service.
 

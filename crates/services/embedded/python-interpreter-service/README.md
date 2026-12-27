@@ -18,7 +18,7 @@ dropped) and you spawn Python from it like any other program. No
 host Python is needed, and no container runs at runtime.
 
 Your app code stays yours: this crate contains no application
-code at all. See [`examples/python/`](../../../examples/python/README.md)
+code at all. See [`examples/python/`](../../../../examples/python/README.md)
 for a complete runnable version.
 
 ## Use it

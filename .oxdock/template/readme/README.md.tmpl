@@ -15,7 +15,7 @@ Dockerfile produces. At runtime your program needs no Docker, no
 Node, and no files on disk: the bytes are inside the binary.
 
 The concept is simple: Docker builds your assets, and Rust
-handles servicing them. [Optional service crates](services/)
+handles servicing them. [Optional service crates](crates/services/)
 already cover the common jobs (serve over HTTP, run an
 embedded Python interpreter, live-reload dev proxy, RPC over a
 WebSocket); you add whichever you need as a plain dependency.
@@ -37,7 +37,7 @@ WebSocket); you add whichever you need as a plain dependency.
 
 ## Embed something in three files
 
-Your crate needs a `container/` folder holding the Dockerfile and
+Your crate needs a container folder holding the Dockerfile and
 everything it builds from:
 
 ```dockerfile
@@ -46,7 +46,7 @@ COPY index.html /index.html
 COPY robots.txt /robots.txt
 ```
 
-(This workspace's root `container/` is exactly that.) Add the
+(This workspace's `readme/container/` is exactly that.) Add the
 crate to your `Cargo.toml`:
 
 ```toml
@@ -64,7 +64,7 @@ use docker_embed::docker_embed;
 
 docker_embed! {
     name: SiteAssets,
-    context: "container",
+    context: "readme/container",
     out_dir: ".test-prebuilt",
     build_args: ["VERSION=\{{ env:CARGO_PKG_VERSION }}"],
     inherit_env: [CARGO_PKG_VERSION],
@@ -78,12 +78,12 @@ let index = SiteAssets::get("dist/index.html").unwrap();
 ```
 
 Finally, add a one-line `build.rs` so brand-new files in
-`container/` are noticed too (edits to existing files are caught
+the container folder are noticed too (edits to existing files are caught
 even without it):
 
 ```rust
 fn main() {
-    docker_embed::watch("container");
+    docker_embed::watch("readme/container");
 }
 ```
 
@@ -102,7 +102,7 @@ cargo run -p docker-embed-minimal-example
 ## Serve it over HTTP (optional)
 
 Embedding gets you the bytes; serving them is three lines with
-the companion crate [`docker-embed-tiny-http-service`](services/embedded/tiny-http-service/README.md):
+the companion crate [`docker-embed-tiny-http-service`](crates/services/embedded/tiny-http-service/README.md):
 
 ```rust,ignore
 docker_embed::docker_embed! { name: Assets, context: "container" }
@@ -114,7 +114,7 @@ fn main() {
 ```
 
 You get correct content types, cache headers, and single-page-app
-fallback for free. See [its README](services/embedded/tiny-http-service/README.md) for details.
+fallback for free. See [its README](crates/services/embedded/tiny-http-service/README.md) for details.
 
 ## How rebuilding works
 
@@ -167,12 +167,12 @@ fields are compile errors.
 | [`examples/vite-react/`](examples/vite-react/README.md) | A React app built in Docker, served from the binary; debug builds get a live dev server with hot reload | `cargo run -p docker-embed-vite-react-example` |
 | [`examples/chat/`](examples/chat/README.md) | A chat app: React frontend talking to the Rust in the same binary over RPC | `cargo run -p docker-embed-chat-example` |
 | [`examples/python/`](examples/python/README.md) | A Python app whose interpreter *and* script are embedded; runs with no host Python | `cargo run -p docker-embed-python-example` |
-| [`services/embedded/tiny-http-service/`](services/embedded/tiny-http-service/README.md) | Serve embedded files over HTTP | crate, used by the examples above |
-| [`services/embedded/python-interpreter-service/`](services/embedded/python-interpreter-service/README.md) | Extract and run an embedded Python interpreter | crate, used by `examples/python` |
-| [`services/embedded/muxio-ws-service/`](services/embedded/muxio-ws-service/README.md) | Muxio RPC over a WebSocket, with live notifications | crate, used by `examples/chat` |
-| [`services/dev/vite-dev-service/`](services/dev/vite-dev-service/README.md) | Runs a Vite dev server in Docker for debug builds | crate, used by the Vite examples |
-| [`extras/`](extras/README.md) | Where all third-party dependencies are pinned, behind opt-in features | crate, mostly internal |
-| [`macros/`](macros/README.md) | The proc-macro implementation | crate, internal |
+| [`crates/services/embedded/tiny-http-service/`](crates/services/embedded/tiny-http-service/README.md) | Serve embedded files over HTTP | crate, used by the examples above |
+| [`crates/services/embedded/python-interpreter-service/`](crates/services/embedded/python-interpreter-service/README.md) | Extract and run an embedded Python interpreter | crate, used by `examples/python` |
+| [`crates/services/embedded/muxio-ws-service/`](crates/services/embedded/muxio-ws-service/README.md) | Muxio RPC over a WebSocket, with live notifications | crate, used by `examples/chat` |
+| [`crates/services/dev/vite-dev-service/`](crates/services/dev/vite-dev-service/README.md) | Runs a Vite dev server in Docker for debug builds | crate, used by the Vite examples |
+| [`crates/extras/`](crates/extras/README.md) | Where all third-party dependencies are pinned, behind opt-in features | crate, mostly internal |
+| [`crates/macros/`](crates/macros/README.md) | The proc-macro implementation | crate, internal |
 
 Vite examples behave differently per profile, with no flags to
 remember: **debug builds** (`cargo run`) proxy to a Vite dev

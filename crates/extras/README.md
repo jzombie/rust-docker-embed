@@ -8,7 +8,7 @@
 > Part of the [docker-embed](https://github.com/jzombie/rust-docker-embed) workspace.
 
 The shared toolbox of third-party crates for the
-[docker-embed service crates](../services/): axum, tokio, the
+[docker-embed service crates](../../crates/services/): axum, tokio, the
 Muxio crates, clap, and friends, each behind an opt-in feature.
 
 **You usually don't add this crate yourself.** The service crates

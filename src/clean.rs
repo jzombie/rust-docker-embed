@@ -22,7 +22,7 @@
 //!   unlinked rather than emptied through.
 //! - Files and directories with any other name.
 
-use docker_embed_paths::{DEFAULT_OUT_DIR, IMAGE_TAG_MARKER, SCRATCH_DIR};
+use docker_embed_shared::{DEFAULT_OUT_DIR, IMAGE_TAG_MARKER, SCRATCH_DIR};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -36,7 +36,7 @@ const PRUNED_DIR_NAMES: [&str; 1] = [".git"];
 const TARGET_DIR_NAME: &str = "target";
 
 /// Directory names [`clean`] removes wherever they appear; the
-/// docker-embed names are defined once in `docker-embed-paths`.
+/// docker-embed names are defined once in `docker-embed-shared`.
 const REMOVED_DIR_NAMES: [&str; 3] = [SCRATCH_DIR, DEFAULT_OUT_DIR, TARGET_DIR_NAME];
 
 /// Options for [`clean`].

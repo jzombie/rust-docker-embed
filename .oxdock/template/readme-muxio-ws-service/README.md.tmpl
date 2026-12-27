@@ -14,7 +14,7 @@ connections so a handler can push a notification to every
 message this way).
 
 You usually reach it through
-[`examples/chat/`](../../../examples/chat/README.md), which is the
+[`examples/chat/`](../../../../examples/chat/README.md), which is the
 complete working version. The shape of a handler registration is:
 
 ```rust,no_run
@@ -52,7 +52,7 @@ and calls
 to reach every connected client except the sender's own.
 
 Dependencies (axum, tokio, the Muxio crates) come from
-[`docker-embed-extras`](../../../extras/README.md) behind its
+[`docker-embed-extras`](../../../../crates/extras/README.md) behind its
 `muxio-ws` feature, so services never pin them individually.
 
 {{ $files.shared.footer }}

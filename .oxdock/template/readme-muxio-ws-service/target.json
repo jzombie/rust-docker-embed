@@ -2,7 +2,7 @@
   "targets": [
     {
       "name": "readme-muxio-ws-service",
-      "out": "services/embedded/muxio-ws-service/README.md",
+      "out": "crates/services/embedded/muxio-ws-service/README.md",
       "values": ".oxdock/template/readme-muxio-ws-service/values.json",
       "template": ".oxdock/template/readme-muxio-ws-service/README.md.tmpl",
       "fragments": {

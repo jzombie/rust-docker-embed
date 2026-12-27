@@ -59,13 +59,13 @@ src/                        the Rust binary: server, routes, CLI, chat state
   de-duplicates by sequence number.
 - **Binary side**: one axum app serves the embedded app (or the
   debug proxy) and the `/rpc` WebSocket on a single port, via
-  [`docker-embed-tiny-http-service`](../../services/embedded/tiny-http-service/README.md)
-  and [`docker-embed-muxio-ws-service`](../../services/embedded/muxio-ws-service/README.md).
+  [`docker-embed-tiny-http-service`](../../crates/services/embedded/tiny-http-service/README.md)
+  and [`docker-embed-muxio-ws-service`](../../crates/services/embedded/muxio-ws-service/README.md).
   Explicit routes win over fallbacks, so `/rpc` stays local in
   both modes. Chat state (history, timestamps) lives in memory
   in `src/state.rs`; typing notices are relayed, never stored.
 - **Debug dev server**: started and stopped by the binary via
-  [`docker-embed-vite-dev-service`](../../services/dev/vite-dev-service/README.md);
+  [`docker-embed-vite-dev-service`](../../crates/services/dev/vite-dev-service/README.md);
   Ctrl-C stops both the proxy and the container.
 
 Options: `--host`, `--port` (default 3000), `--no-open`, `--list`

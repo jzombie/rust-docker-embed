@@ -2,7 +2,7 @@
   "targets": [
     {
       "name": "readme-vite-dev-service",
-      "out": "services/dev/vite-dev-service/README.md",
+      "out": "crates/services/dev/vite-dev-service/README.md",
       "values": ".oxdock/template/readme-vite-dev-service/values.json",
       "template": ".oxdock/template/readme-vite-dev-service/README.md.tmpl",
       "fragments": {

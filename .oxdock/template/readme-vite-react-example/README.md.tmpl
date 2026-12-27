@@ -39,8 +39,8 @@ build.rs          watches container/ so edits trigger rebuilds
 ```
 
 The serving and dev-container pieces are shared crates, so this
-example stays small: [`docker-embed-tiny-http-service`](../../services/embedded/tiny-http-service/README.md)
-serves and proxies, [`docker-embed-vite-dev-service`](../../services/dev/vite-dev-service/README.md)
+example stays small: [`docker-embed-tiny-http-service`](../../crates/services/embedded/tiny-http-service/README.md)
+serves and proxies, [`docker-embed-vite-dev-service`](../../crates/services/dev/vite-dev-service/README.md)
 runs the dev container. `--dev-port` overrides the host port the
 dev server is published on in debug mode.
 

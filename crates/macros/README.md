@@ -10,7 +10,7 @@
 The proc-macro implementation behind `docker_embed!`.
 
 **You never depend on this crate directly.** The
-[`docker-embed`](../README.md) facade re-exports the macro, and
+[`docker-embed`](../../README.md) facade re-exports the macro, and
 that is the only supported entry point:
 
 ```rust,ignore
@@ -28,7 +28,7 @@ build` with a local export, then copy the exported tree into the
 staging folder), fingerprints the context so unchanged inputs
 skip Docker, and generates the `Assets` struct whose `get`/`iter`
 methods return the embedded files. See the
-[main README](../README.md) for the user-facing story and the
+[main README](../../README.md) for the user-facing story and the
 full field list.
 
 ## License

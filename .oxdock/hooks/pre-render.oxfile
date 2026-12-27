@@ -87,7 +87,7 @@ LET $workspace_url: STRING = $manifest.package.repository
 LET $license_mit_url: STRING = "{{ $workspace_url }}/blob/main/LICENSE-MIT"
 LET $license_apache_url: STRING = "{{ $workspace_url }}/blob/main/LICENSE-APACHE"
 
-LET $python_src: STRING = READ "services/embedded/python-interpreter-service/src/lib.rs"
+LET $python_src: STRING = READ "crates/services/embedded/python-interpreter-service/src/lib.rs"
 LET $python_lines: LIST<STRING> = TEXT_SPLIT($python_src, "\n")
 LET $python_version: STRING = ""
 LET $python_build: STRING = ""
@@ -110,7 +110,7 @@ IF $python_build == "" {
   FAIL "pre-render hook: PYTHON_BUILD not found in python-interpreter-service src/lib.rs"
 }
 
-LET $vite_src: STRING = READ "services/dev/vite-dev-service/src/lib.rs"
+LET $vite_src: STRING = READ "crates/services/dev/vite-dev-service/src/lib.rs"
 LET $vite_lines: LIST<STRING> = TEXT_SPLIT($vite_src, "\n")
 LET $default_dev_port: STRING = ""
 FOR $vline: STRING IN $vite_lines {

@@ -2,7 +2,7 @@
 
 {{ $files.shared.header }}
 
-Serve files embedded by [`docker-embed`](../../../) over HTTP, in
+Serve files embedded by [`docker-embed`](../../../../) over HTTP, in
 one call.
 
 Embed your files, register the generated type, serve it:
@@ -46,7 +46,7 @@ generated accessor's `iter`/`get`.
   endpoints (an RPC WebSocket, say), compose the router pieces
   yourself: serve your routes merged with `assets_router`, and
   explicit routes win over the asset fallback. The
-  [chat example](../../../examples/chat/README.md) shows this.
+  [chat example](../../../../examples/chat/README.md) shows this.
 - **Dev-mode proxy.** With the `proxy` feature, `proxy_router`
   forwards everything to a dev server (HTTP and the HMR
   WebSocket included), which is how the Vite examples give you
