@@ -26,7 +26,7 @@ involved, and no host Node.js is needed in either mode.
 
 The convention it expects is deliberately small: Dockerfile at
 `<manifest_dir>/container/Dockerfile`, a `build` stage with the
-app in `/app`, Vite on port {{ $global.default_dev_port }} (`DEFAULT_DEV_PORT`).
+app in `/app`, Vite on port {{ $global.vite_dev_port }} (`DEFAULT_DEV_PORT`).
 
 ## Use it
 
@@ -48,7 +48,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 Then serve [`docker-embed-tiny-http-service`](../../embedded/tiny-http-service/README.md)'s
-proxy fallback to `127.0.0.1:{{ $global.default_dev_port }}` under your own routes. The
+proxy fallback to `127.0.0.1:{{ $global.vite_dev_port }}` under your own routes. The
 [Vite examples](../../../../examples/vite-react/README.md) are complete
 working versions; this crate owns only the container lifecycle,
 all HTTP serving stays with tiny-http-service.

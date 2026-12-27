@@ -5,7 +5,7 @@
 #     oxdock workspace dependency version in the root Cargo.toml.
 #   python_version, python_build: the PYTHON_VERSION /
 #     PYTHON_BUILD build args in the python interpreter service.
-#   default_dev_port: DEFAULT_DEV_PORT in the vite dev service.
+#   vite_dev_port: DEFAULT_DEV_PORT in the vite dev service.
 # It also regenerates each crate template's values.json: the
 # crates are enumerated from [workspace] members in the root
 # manifest, each member's [package] name feeds its template's
@@ -112,21 +112,21 @@ IF $python_build == "" {
 
 LET $vite_src: STRING = READ "crates/services/dev/vite-dev-service/src/lib.rs"
 LET $vite_lines: LIST<STRING> = TEXT_SPLIT($vite_src, "\n")
-LET $default_dev_port: STRING = ""
+LET $vite_dev_port: STRING = ""
 FOR $vline: STRING IN $vite_lines {
   IF TEXT_MATCH($vline, "pub const DEFAULT_DEV_PORT") {
     LET $parts: LIST<STRING> = TEXT_SPLIT($vline, "=")
     LET $fields: LIST<STRING> = TEXT_FIELDS($parts.1)
     LET $semi: LIST<STRING> = TEXT_SPLIT($fields.0, ";")
-    $default_dev_port = $semi.0
+    $vite_dev_port = $semi.0
   }
 }
-IF $default_dev_port == "" {
+IF $vite_dev_port == "" {
   FAIL "pre-render hook: DEFAULT_DEV_PORT not found in vite-dev-service src/lib.rs"
 }
 
 TYPE GLOBAL_VALUES = MAP<
-  default_dev_port: STRING,
+  vite_dev_port: STRING,
   license_apache_url: STRING,
   license_mit_url: STRING,
   oxdock_version: STRING,
@@ -137,7 +137,7 @@ TYPE GLOBAL_VALUES = MAP<
   workspace_url: STRING
 >
 LET $values: GLOBAL_VALUES = {
-  default_dev_port: $default_dev_port,
+  vite_dev_port: $vite_dev_port,
   license_apache_url: $license_apache_url,
   license_mit_url: $license_mit_url,
   oxdock_version: $oxdock_version,
