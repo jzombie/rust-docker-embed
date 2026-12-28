@@ -300,6 +300,61 @@ mod tests {
     }
 
     #[test]
+    fn unknown_flags_before_separator_are_rejected() {
+        // `last = true` on `forwarded`: a flag token
+        // before `--` is a clap error, not a forwarded arg.
+        assert!(
+            Args::try_parse_from(["prog", "--bogus"]).is_err(),
+            "unknown flag before -- must fail parsing"
+        );
+        assert!(
+            Args::try_parse_from(["prog", "-p", "0:web", "--bogus"]).is_err(),
+            "unknown flag after valid flags must fail parsing"
+        );
+    }
+
+    #[test]
+    fn forwarded_args_after_separator_are_kept_verbatim() {
+        let args = Args::try_parse_from(["prog", "-p", "0:web", "--", "--bogus", "-x", "plain"])
+            .expect("parse with separator");
+        assert_eq!(args.forwarded, ["--bogus", "-x", "plain"]);
+        let bare = Args::try_parse_from(["prog", "--", "--help"]).expect("parse -- --help");
+        assert_eq!(bare.forwarded, ["--help"]);
+    }
+
+    #[test]
+    fn wait_for_child_accepting_times_out_on_hung_child() {
+        // A script that prints and then sleeps forever:
+        // the wait must return false at its deadline
+        // (dumping captured output on the way) instead
+        // of blocking, and must leave the child running
+        // for the guard to kill.
+        let python = PythonInterpreter::instantiate::<Py313>().expect("instantiate Py313");
+        let script = python.root().join("hung.py");
+        std::fs::write(
+            &script,
+            "import time\nprint('starting', flush=True)\ntime.sleep(60)\n",
+        )
+        .expect("write hung script");
+        let mut server = ServerGuard(python.spawn(&script, &[]).expect("spawn hung script"));
+        let dead_port = ephemeral_loopback_port().expect("reserve dead port");
+        let target = SocketAddr::from(([127, 0, 0, 1], dead_port));
+        let started = Instant::now();
+        let accepted = wait_for_child_accepting(&mut server.0, target, Duration::from_millis(500));
+        assert!(!accepted, "hung child on a dead port must time out");
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "timeout must fire at the deadline, took {:?}",
+            started.elapsed()
+        );
+        assert!(
+            server.0.try_wait().is_none(),
+            "hung child is still running after the timeout"
+        );
+        drop(server);
+    }
+
+    #[test]
     fn embedded_python_runs_a_script() {
         let python = PythonInterpreter::instantiate::<Py313>().expect("instantiate Py313");
         let script = python.root().join("version.py");
@@ -428,6 +483,29 @@ mod tests {
             echo.contains("{\"format\":\"msgpack\",\"received\":{\"wheel\":2}}"),
             "app did not msgpack-decode and echo the body: {echo}"
         );
+
+        // Bad, negative, and oversized Content-Length
+        // values are refused before any body is read:
+        // 400 for unparseable/negative, 413 above the
+        // 1 MiB cap. No body bytes are sent or needed.
+        for (length, status, needle) in [
+            ("not-a-number", "400", "invalid Content-Length"),
+            ("-5", "400", "invalid Content-Length"),
+            ("1048577", "413", "request body too large"),
+        ] {
+            let request = format!(
+                "POST /msgpack HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/msgpack\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n"
+            );
+            let response = http_exchange(port, request.as_bytes());
+            assert!(
+                response.contains(status),
+                "Content-Length {length} must answer {status}: {response}"
+            );
+            assert!(
+                response.contains(needle),
+                "Content-Length {length} must answer {needle}: {response}"
+            );
+        }
 
         // Reap the server before the interpreter's temp tree
         // is removed (ServerGuard also runs on panic).

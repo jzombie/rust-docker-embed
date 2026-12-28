@@ -95,20 +95,30 @@ pub fn prepare_python_container() -> io::Result<PathBuf> {
     )
     .to_path_buf();
     let dest_dir = manifest_dir.join("container-python");
+    let dest = materialize_python_container(&dest_dir)?;
+    docker_embed::watch(&dest);
+    docker_embed::watch(&dest_dir);
+    let _ = publish_python_triple();
+    Ok(dest_dir)
+}
+
+/// Write the canonical Dockerfile into `dest_dir` and
+/// remove every other entry there. Returns the
+/// Dockerfile path. LF-normalized: the generated file
+/// is a fingerprint input, so a CRLF checkout (or a
+/// CRLF file left by an older helper version) must not
+/// change it away from the LF canonical content every
+/// platform's staging was built or vendored with. The
+/// managed context holds exactly one file: stray
+/// entries would pollute the Docker context fingerprint.
+fn materialize_python_container(dest_dir: &Path) -> io::Result<PathBuf> {
     let dest = dest_dir.join("Dockerfile");
-    // LF-normalize via line-ending: the generated file is
-    // a fingerprint input, so a CRLF checkout (or a CRLF
-    // file left by an older helper version) must not
-    // change it away from the LF canonical content every
-    // platform's staging was built or vendored with.
     let canonical: Vec<u8> = LineEnding::normalize(CONTAINER_DOCKERFILE).into_bytes();
     if fs::read(&dest).ok().as_deref() != Some(canonical.as_slice()) {
-        fs::create_dir_all(&dest_dir)?;
+        fs::create_dir_all(dest_dir)?;
         fs::write(&dest, &canonical)?;
     }
-    // The managed context holds exactly one file: stray
-    // entries would pollute the Docker context fingerprint.
-    if let Ok(entries) = fs::read_dir(&dest_dir) {
+    if let Ok(entries) = fs::read_dir(dest_dir) {
         for entry in entries.flatten() {
             if entry.file_name() != "Dockerfile" {
                 let path = entry.path();
@@ -120,10 +130,7 @@ pub fn prepare_python_container() -> io::Result<PathBuf> {
             }
         }
     }
-    docker_embed::watch(&dest);
-    docker_embed::watch(&dest_dir);
-    let _ = publish_python_triple();
-    Ok(dest_dir)
+    Ok(dest)
 }
 
 /// Publish `OXDOCK_PYTHON_TRIPLE` for
@@ -143,21 +150,40 @@ pub fn publish_python_triple() -> String {
         !target.is_empty(),
         "TARGET must be a non-empty target triple"
     );
-    let triple = match target.strip_suffix("-pc-windows-gnu") {
-        Some(prefix) => format!("{prefix}-pc-windows-msvc"),
-        None => target.clone(),
-    };
+    let triple = map_python_triple(&target);
     // Fail in `build.rs`, not late inside the container
     // `curl`, when no python-build-standalone asset exists
     // for the (mapped) triple.
-    assert!(
-        SUPPORTED_PYTHON_TRIPLES.contains(&triple.as_str()),
+    if let Err(err) = validate_python_triple(&triple, &target) {
+        panic!("{err}");
+    }
+    println!("cargo:rustc-env=OXDOCK_PYTHON_TRIPLE={triple}");
+    triple
+}
+
+/// Map a cargo `TARGET` triple to its
+/// python-build-standalone asset triple: windows-gnu
+/// targets use the windows-msvc asset; every other
+/// target is its own asset triple.
+fn map_python_triple(target: &str) -> String {
+    match target.strip_suffix("-pc-windows-gnu") {
+        Some(prefix) => format!("{prefix}-pc-windows-msvc"),
+        None => target.to_string(),
+    }
+}
+
+/// Check a mapped triple against the supported
+/// allowlist, naming the original `TARGET` and the
+/// supported set on failure.
+fn validate_python_triple(triple: &str, target: &str) -> Result<(), String> {
+    if SUPPORTED_PYTHON_TRIPLES.contains(&triple) {
+        return Ok(());
+    }
+    Err(format!(
         "unsupported Python target triple `{triple}` (from TARGET `{target}`); \
          supported triples: {}",
         SUPPORTED_PYTHON_TRIPLES.join(", ")
-    );
-    println!("cargo:rustc-env=OXDOCK_PYTHON_TRIPLE={triple}");
-    triple
+    ))
 }
 
 /// An extracted Python interpreter tree in a temp directory, deleted
@@ -520,5 +546,89 @@ mod tests {
     fn instantiate_rejects_parent_escaping_entries() {
         let tarball = raw_tar_gz(&[("../evil", b"x"), ("bin/python", b"fake")]);
         assert!(PythonInterpreter::from_tarball(&tarball).is_err());
+    }
+
+    #[test]
+    fn python_triple_mapping_and_allowlist() {
+        // windows-gnu maps to the windows-msvc asset;
+        // every other target passes through unchanged.
+        assert_eq!(
+            map_python_triple("x86_64-pc-windows-gnu"),
+            "x86_64-pc-windows-msvc"
+        );
+        assert_eq!(
+            map_python_triple("aarch64-pc-windows-gnu"),
+            "aarch64-pc-windows-msvc"
+        );
+        assert_eq!(
+            map_python_triple("aarch64-apple-darwin"),
+            "aarch64-apple-darwin"
+        );
+        assert_eq!(
+            map_python_triple("x86_64-unknown-linux-gnu"),
+            "x86_64-unknown-linux-gnu"
+        );
+
+        // Every supported triple validates, including
+        // the mapped windows-msvc assets.
+        for triple in SUPPORTED_PYTHON_TRIPLES {
+            assert!(
+                validate_python_triple(triple, triple).is_ok(),
+                "{triple} must be supported"
+            );
+        }
+        assert!(validate_python_triple("x86_64-pc-windows-msvc", "x86_64-pc-windows-gnu").is_ok());
+
+        // Unknown and empty triples are rejected, and
+        // the error names the triple, its TARGET, and
+        // the supported set.
+        let err = validate_python_triple("riscv64-unknown-linux-gnu", "riscv64-unknown-linux-gnu")
+            .expect_err("unsupported triple must be rejected");
+        assert!(err.contains("riscv64-unknown-linux-gnu"), "error: {err}");
+        assert!(
+            err.contains("x86_64-unknown-linux-gnu"),
+            "error lists supported triples: {err}"
+        );
+        assert!(validate_python_triple("", "").is_err());
+    }
+
+    #[test]
+    fn materialize_python_container_writes_canonical_and_removes_strays() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static COUNTER: AtomicUsize = AtomicUsize::new(0);
+        let dest_dir = std::env::temp_dir().join(format!(
+            "docker-embed-python-container-test-{}-{}",
+            std::process::id(),
+            COUNTER.fetch_add(1, Ordering::SeqCst)
+        ));
+        let _ = fs::remove_dir_all(&dest_dir);
+        // Pre-existing damage: a CRLF Dockerfile, a
+        // stray file, and a stray directory tree.
+        fs::create_dir_all(dest_dir.join("junk/nested")).expect("create stray dir");
+        fs::write(dest_dir.join("Dockerfile"), b"stale\r\ncontent\r\n").expect("write stale");
+        fs::write(dest_dir.join("stray.txt"), b"stray").expect("write stray");
+        fs::write(dest_dir.join("junk/nested/inner.txt"), b"inner").expect("write inner");
+
+        let dest = materialize_python_container(&dest_dir).expect("materialize");
+        assert_eq!(dest, dest_dir.join("Dockerfile"));
+
+        let written = fs::read(&dest).expect("read materialized Dockerfile");
+        let canonical: Vec<u8> = LineEnding::normalize(CONTAINER_DOCKERFILE).into_bytes();
+        assert_eq!(written, canonical, "Dockerfile must be LF-canonical");
+        assert!(!written.contains(&b'\r'), "no CR bytes may remain");
+
+        let mut names: Vec<std::ffi::OsString> = fs::read_dir(&dest_dir)
+            .expect("read dest dir")
+            .flatten()
+            .map(|entry| entry.file_name())
+            .collect();
+        names.sort();
+        assert_eq!(names, vec![std::ffi::OsString::from("Dockerfile")]);
+
+        // Idempotent: a second run leaves the same file.
+        materialize_python_container(&dest_dir).expect("materialize again");
+        assert_eq!(fs::read(&dest).expect("re-read"), canonical);
+
+        let _ = fs::remove_dir_all(&dest_dir);
     }
 }

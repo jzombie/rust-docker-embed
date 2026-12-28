@@ -415,43 +415,7 @@ impl Drop for BoundEndpoint {
             // before this drop returns. In-flight proxied
             // connections observe `shutdown` on their poll
             // tick and end within that tick.
-            //
-            // A wake connect can fail (the bound interface
-            // went down, local packet filtering drops the
-            // self-connect, ephemeral ports are exhausted):
-            // joining its accept thread unconditionally
-            // would then block this drop forever on an
-            // `accept()` that never returns. Record each
-            // wake's outcome instead: joined threads are
-            // the ones whose wake landed; a failed wake
-            // gets only a bounded grace window, after
-            // which its handle is dropped (detached) rather
-            // than hanging the drop.
-            let wake = wake_addr(self.addr);
-            let woke: Vec<bool> = threads
-                .iter()
-                .map(|_| TcpStream::connect_timeout(&wake, Duration::from_millis(200)).is_ok())
-                .collect();
-            for (thread, woke) in threads.into_iter().zip(woke) {
-                if woke {
-                    let _ = thread.join();
-                    continue;
-                }
-                let deadline = Instant::now() + Duration::from_millis(250);
-                while !thread.is_finished() && Instant::now() < deadline {
-                    std::thread::sleep(Duration::from_millis(5));
-                }
-                if thread.is_finished() {
-                    // Finished inside the grace window (an
-                    // external connection or the tail of an
-                    // earlier wake released it): reap it.
-                    let _ = thread.join();
-                }
-                // Otherwise the handle drops here and the
-                // thread detaches: its `accept()` returns on
-                // the next connection the kernel delivers
-                // (or process exit), and `Drop` never hangs.
-            }
+            wake_and_join(threads, wake_addr(self.addr));
         }
     }
 }
@@ -468,6 +432,31 @@ fn wake_addr(addr: SocketAddr) -> SocketAddr {
             SocketAddr::new(IpAddr::V6(Ipv6Addr::LOCALHOST), addr.port())
         }
         _ => addr,
+    }
+}
+
+/// Send one wake-up connection per thread, then join.
+/// A wake that cannot connect (interface down, packet
+/// filtering, exhausted ephemeral ports) gets only a
+/// bounded grace poll, then its handle drops and detaches
+/// instead of hanging the caller forever on `accept()`.
+fn wake_and_join(threads: Vec<std::thread::JoinHandle<()>>, wake: SocketAddr) {
+    let woke: Vec<bool> = threads
+        .iter()
+        .map(|_| TcpStream::connect_timeout(&wake, Duration::from_millis(200)).is_ok())
+        .collect();
+    for (thread, woke) in threads.into_iter().zip(woke) {
+        if woke {
+            let _ = thread.join();
+            continue;
+        }
+        let deadline = Instant::now() + Duration::from_millis(250);
+        while !thread.is_finished() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        if thread.is_finished() {
+            let _ = thread.join();
+        }
     }
 }
 
@@ -1235,5 +1224,86 @@ mod tests {
         let port = ephemeral_loopback_port().expect("reserve port");
         let addr = SocketAddr::from(([127, 0, 0, 1], port));
         assert!(!wait_until_accepting(addr, Duration::from_millis(100)));
+    }
+
+    #[test]
+    fn wake_and_join_with_dead_wake_address_returns_promptly() {
+        // The wake target has no listener, so every wake
+        // connect fails. The helper must detach after its
+        // bounded grace poll instead of joining a thread
+        // that sleeps far longer than the grace window.
+        let dead_port = ephemeral_loopback_port().expect("reserve dead port");
+        let dead = SocketAddr::from(([127, 0, 0, 1], dead_port));
+        let sleeper = std::thread::spawn(|| std::thread::sleep(Duration::from_secs(30)));
+        let started = Instant::now();
+        wake_and_join(vec![sleeper], dead);
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "dead wake must not join: took {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn proxy_connection_cap_is_shared_across_start_proxy_calls() {
+        // Upstream accepts and holds every stream open, so
+        // each proxied connection keeps its active slot.
+        let internal_port = ephemeral_loopback_port().expect("reserve internal port");
+        let internal_addr = SocketAddr::from(([127, 0, 0, 1], internal_port));
+        let upstream = TcpListener::bind(internal_addr).expect("bind upstream");
+        let (accepted_tx, accepted_rx) = std::sync::mpsc::channel::<()>();
+        let upstream_thread = std::thread::spawn(move || {
+            let mut held: Vec<TcpStream> = Vec::new();
+            while let Ok((stream, _)) = upstream.accept() {
+                let _ = accepted_tx.send(());
+                held.push(stream);
+            }
+        });
+
+        let mapping = EndpointMapping::parse_publish("0:web").expect("parse -p 0:web");
+        let bound = bind_mappings(std::slice::from_ref(&mapping)).expect("bind mappings");
+        let outer = bound.addr().expect("outer addr");
+        let endpoint = bound.primary().expect("primary endpoint");
+        // Two accept threads on one endpoint share one cap.
+        endpoint.start_proxy(internal_addr);
+        endpoint.start_proxy(internal_addr);
+
+        let mut clients: Vec<TcpStream> = Vec::new();
+        for _ in 0..MAX_PROXY_CONNECTIONS {
+            let client = TcpStream::connect(outer).expect("connect outer at cap");
+            clients.push(client);
+        }
+        for index in 0..MAX_PROXY_CONNECTIONS {
+            accepted_rx
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap_or_else(|_| panic!("upstream never accepted connection {index}"));
+        }
+        assert_eq!(
+            endpoint.active.load(Ordering::SeqCst),
+            MAX_PROXY_CONNECTIONS,
+            "every held connection must occupy a slot"
+        );
+
+        // The next connection is accepted at OS level, then
+        // dropped by the full semaphore: it reads EOF and
+        // upstream never sees it.
+        let mut overflow = TcpStream::connect(outer).expect("connect overflow client");
+        overflow
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .expect("read timeout");
+        let mut buf = [0u8; 1];
+        match overflow.read(&mut buf) {
+            Ok(0) | Err(_) => {}
+            Ok(n) => panic!("overflow connection read {n} bytes, expected a clean drop"),
+        }
+        assert_eq!(
+            accepted_rx.recv_timeout(Duration::from_millis(300)),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout),
+            "overflow connection must never reach upstream"
+        );
+
+        drop(clients);
+        drop(bound);
+        drop(upstream_thread);
     }
 }
