@@ -6,34 +6,22 @@
 > early to test the CI and release pipeline, which may not yet be
 > fully operational.
 
-**Embed what Docker builds in your Cargo toolchain: build-time
-Docker steps produce frontend, Python, or polyglot assets, embedded
-into one Rust binary wired to embedded services. No Docker,
-Node.js, or Python installs for end users.**
+**Docker in development, one binary without Docker at runtime.**
 
-`docker-embed` runs a Dockerfile build during `cargo build` and
-embeds the files it produces in your executable: a website, a
-WASM module, a script, a folder of assets, anything your
-Dockerfile produces. Docker builds your assets at compile time;
-Rust handles servicing them natively at runtime, with no Docker,
-Node.js, Python, or files on disk needed: the bytes are inside
-the binary.
-[Optional service crates](crates/services/) cover the common jobs
-(serve over HTTP, run an embedded Python interpreter, live-reload
-dev proxy, RPC over a WebSocket); add whichever you need as a
-plain dependency.
+`docker-embed` builds your assets in Docker during `cargo build`
+and embeds them inside your Rust executable.
+[Optional service crates](crates/services/) handle serving,
+proxying, RPC, and embedded Python.
 
-> [!NOTE]
-> **Requirements & trade-offs:**
->
-> - Building needs a running Docker daemon, and the macro runs
->   `docker build` while rustc expands, so long builds block
->   compilation.
-> - Downstream users of a published crate need no Docker if you
->   ship the staged `container-artifacts/` tree (see
->   [Publishing](docs/publishing.md)).
-> - At runtime, nothing needs Docker: release binaries serve
->   embedded bytes natively.
+1. **Docker in development:** `cargo run` can run dev containers
+   (such as Vite with HMR) while you edit; `cargo build` runs
+   `docker build` during macro expansion and blocks until it
+   finishes.
+2. **Ship a binary without Docker:** Release executables carry
+   the embedded bytes directly: end users need no Docker,
+   Node.js, Python, or extra files on disk. Downstream crate
+   builds can skip Docker too if you ship
+   `container-artifacts/` (see [Publishing](docs/publishing.md)).
 
 **Contents:**
 
