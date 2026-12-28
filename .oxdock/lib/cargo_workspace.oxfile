@@ -77,28 +77,6 @@ FUNC MEMBER_DIRS(): LIST<STRING> {
   RETURN $effective_dirs;
 }
 
-# Normalize a directory spelling for comparison:
-# - Backslashes become "/" first, so Windows spellings
-#   compare like POSIX ones.
-# - Empty and "." segments drop (trailing/repeated "/",
-#   leading "./", interior "a/./b"); ".." stays verbatim
-#   for callers to reject.
-# - An empty, all-slash, or all-"." spelling normalizes
-#   to "".
-# Local until the installed `v0.60.0-alpha` oxdock binaries
-# gain the upstream `NORMALIZE_DIR` STD builtin (the same
-# segment rule, prototyped on the upstream release branch):
-# CI installs that tag, which predates the builtin.
-FUNC NORMALIZE_DIR($dir: STRING): STRING {
-  LET $slashed: STRING = TEXT_REPLACE($dir, "\\", "/");
-  LET $parts: LIST<STRING> = TEXT_SPLIT($slashed, "/");
-  LET $kept: LIST<STRING> = [];
-  FOR $part: STRING IN $parts {
-    IF $part != "" && $part != "." { LIST_APPEND $kept $part; }
-  }
-  RETURN TEXT_JOIN($kept, "/");
-}
-
 # Excluded directories from root `[workspace]`:
 # - Internal to `MEMBER_DIRS()` filtering (not exported).
 # - `exclude` entries may be globs (expanded via GLOB).
