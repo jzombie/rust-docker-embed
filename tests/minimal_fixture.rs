@@ -8,28 +8,144 @@
 //! needs fixing (next to its rewrite below): workspace
 //! inheritance does not apply outside the workspace. The cargo
 //! target dir stays the fixture's own, reusing dependency
-//! builds. Skips cleanly when no Docker daemon answers
-//! `docker info`.
+//! builds. Requires a Linux Docker daemon answering
+//! `docker info`; fails rather than skips without one.
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 
+use docker_embed_extras::toml_edit::{DocumentMut, Item, Table, Value};
+
+/// True only when a Linux Docker daemon answers `docker info`;
+/// a Windows-containers daemon cannot build the Linux fixture.
 fn docker_daemon_available() -> bool {
-    Command::new("docker")
-        .args(["info", "--format", "{{.ServerVersion}}"])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
+    let output = Command::new("docker")
+        .args(["info", "--format", "{{.OSType}}"])
+        .output();
+    match output {
+        Ok(output) if output.status.success() => {
+            String::from_utf8_lossy(&output.stdout).trim() == "linux"
+        }
+        _ => false,
+    }
 }
 
-fn toml_path(path: &Path) -> String {
-    let escaped = path
-        .to_string_lossy()
-        .replace('\\', "\\\\")
-        .replace('"', "\\\"");
-    format!("\"{escaped}\"")
+/// Whether `item` is the boolean `true` value.
+fn workspace_true(item: Option<&Item>) -> bool {
+    match item {
+        Some(Item::Value(value)) => value.as_bool() == Some(true),
+        _ => false,
+    }
+}
+
+/// Whether `item` is or contains `{ workspace = true }`, written
+/// either as an inline table or with dotted keys.
+fn has_workspace_ref(item: &Item) -> bool {
+    match item {
+        Item::Table(table) => {
+            workspace_true(table.get("workspace"))
+                || table.iter().any(|(_, value)| has_workspace_ref(value))
+        }
+        Item::ArrayOfTables(tables) => tables
+            .iter()
+            .any(|table| table.iter().any(|(_, value)| has_workspace_ref(value))),
+        Item::Value(value) => value_has_workspace_ref(value),
+        Item::None => false,
+    }
+}
+
+fn value_has_workspace_ref(value: &Value) -> bool {
+    match value {
+        Value::InlineTable(table) => {
+            table.get("workspace").and_then(Value::as_bool) == Some(true)
+                || table
+                    .iter()
+                    .any(|(_, value)| value_has_workspace_ref(value))
+        }
+        Value::Array(array) => array.iter().any(value_has_workspace_ref),
+        _ => false,
+    }
+}
+
+/// Standalone manifest text for the staged fixture copy.
+///
+/// - Every inherited `[package]` key is replaced by the root
+///   `[workspace.package]` value (`version` from this crate).
+/// - The `docker-embed` dependencies become a path dependency
+///   on the workspace root.
+/// - An empty `[workspace]` table makes the copy its own root.
+fn standalone_manifest(staged: &str, root_manifest: &str, root: &Path) -> String {
+    let root_doc: DocumentMut = root_manifest.parse().expect("root manifest parses");
+    let mut doc: DocumentMut = staged.parse().expect("staged manifest parses");
+
+    let keys: Vec<String> = doc["package"]
+        .as_table()
+        .map(|package| package.iter().map(|(key, _)| key.to_string()).collect())
+        .unwrap_or_default();
+    for key in keys {
+        let inherited = match doc["package"].get(&key) {
+            Some(Item::Value(Value::InlineTable(table))) => {
+                table.get("workspace").and_then(Value::as_bool) == Some(true)
+            }
+            Some(Item::Table(table)) => workspace_true(table.get("workspace")),
+            _ => false,
+        };
+        if !inherited {
+            continue;
+        }
+        let package = doc["package"].as_table_mut().expect("package table");
+        if key == "version" {
+            package.insert(
+                &key,
+                docker_embed_extras::toml_edit::value(env!("CARGO_PKG_VERSION")),
+            );
+        } else {
+            let item = root_doc["workspace"]["package"]
+                .as_table()
+                .and_then(|package| package.get(&key))
+                .unwrap_or_else(|| panic!("missing [workspace.package.{key}] in root Cargo.toml"))
+                .clone();
+            package.insert(&key, item);
+        }
+    }
+
+    for section in ["dependencies", "build-dependencies", "dev-dependencies"] {
+        let Some(table) = doc.get_mut(section).and_then(Item::as_table_mut) else {
+            continue;
+        };
+        let Some(dep) = table.get_mut("docker-embed") else {
+            continue;
+        };
+        match dep {
+            Item::Value(Value::InlineTable(dep)) => {
+                dep.remove("workspace");
+                dep.insert("path", root.to_string_lossy().into_owned().into());
+            }
+            Item::Table(dep) => {
+                dep.remove("workspace");
+                dep.insert(
+                    "path",
+                    docker_embed_extras::toml_edit::value(root.to_string_lossy().into_owned()),
+                );
+            }
+            item => {
+                let mut path_dep = docker_embed_extras::toml_edit::InlineTable::new();
+                path_dep.insert("path", root.to_string_lossy().into_owned().into());
+                *item = Item::Value(Value::InlineTable(path_dep));
+            }
+        }
+    }
+
+    doc["workspace"] = Item::Table(Table::new());
+    let manifest = doc.to_string();
+    assert!(
+        !doc.as_table()
+            .iter()
+            .any(|(_, item)| has_workspace_ref(item)),
+        "unexpanded workspace inheritance in staged manifest:\n{manifest}"
+    );
+    manifest
 }
 
 /// Recursively copy `src` to `dst`; at the top level (`depth == 0`),
@@ -78,10 +194,10 @@ fn run_fixture(crate_dir: &Path, target_dir: &Path) -> String {
 
 #[test]
 fn minimal_fixture_rebuilds_when_context_file_changes() {
-    if !docker_daemon_available() {
-        eprintln!("skipping docker-embed e2e: no reachable Docker daemon");
-        return;
-    }
+    assert!(
+        docker_daemon_available(),
+        "tests require a Linux Docker daemon answering `docker info`"
+    );
 
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let fixture = root.join("examples/minimal");
@@ -89,33 +205,13 @@ fn minimal_fixture_rebuilds_when_context_file_changes() {
     let staged = temp.path().join("fixture");
     copy_tree(&fixture, &staged, 0);
 
-    // Standalone manifest for the copy: spell out the inherited
-    // version/edition and the docker-embed path dep, and add an
+    // Standalone manifest for the copy: spell out every inherited
+    // `[package]` key and the docker-embed path dep, and add an
     // empty `[workspace]` (own root).
     let root_manifest = fs::read_to_string(root.join("Cargo.toml")).expect("read root manifest");
-    let edition = root_manifest
-        .lines()
-        .find_map(|line| {
-            line.trim()
-                .strip_prefix("edition =")
-                .map(|value| value.trim().trim_matches('"').to_string())
-        })
-        .expect("root manifest edition");
-    let mut manifest = fs::read_to_string(staged.join("Cargo.toml"))
-        .expect("read staged manifest")
-        .replace(
-            "version.workspace = true",
-            &format!("version = \"{}\"", env!("CARGO_PKG_VERSION")),
-        )
-        .replace(
-            "edition.workspace = true",
-            &format!("edition = \"{edition}\""),
-        )
-        .replace(
-            "docker-embed.workspace = true",
-            &format!("docker-embed = {{ path = {} }}", toml_path(&root)),
-        );
-    manifest.push_str("\n[workspace]\n");
+    let staged_manifest =
+        fs::read_to_string(staged.join("Cargo.toml")).expect("read staged manifest");
+    let manifest = standalone_manifest(&staged_manifest, &root_manifest, &root);
     fs::write(staged.join("Cargo.toml"), manifest).expect("write staged manifest");
 
     let target_dir = fixture.join("target");

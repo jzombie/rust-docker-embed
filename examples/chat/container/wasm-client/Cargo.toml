@@ -1,9 +1,10 @@
 [package]
-name = "docker-embed-chat-wasm-client"
+name = "docker-embed-chat-example-wasm-client"
 version = "0.1.0"
 edition = "2024"
 description = "WASM Muxio RPC client: lets the Vite frontend call the Rust service in the same binary"
-publish.workspace = true
+# Intentionally holding off from publishing WASM client
+publish = false
 
 [lib]
 crate-type = ["cdylib"]

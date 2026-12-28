@@ -1,4 +1,4 @@
-# docker-embed-chat-wasm-client
+# docker-embed-chat-example-wasm-client
 
 > [!WARNING]
 > **Early alpha:** This project is under active development, and
@@ -28,4 +28,4 @@ for the whole picture.
 
 ## License
 
-`docker-embed-chat-wasm-client` is distributed under the terms of either the [MIT License](https://github.com/jzombie/rust-docker-embed/blob/main/LICENSE-MIT) or the [Apache License (Version 2.0)](https://github.com/jzombie/rust-docker-embed/blob/main/LICENSE-APACHE), at your option.
+`docker-embed-chat-example-wasm-client` is distributed under the terms of either the [MIT License](https://github.com/jzombie/rust-docker-embed/blob/main/LICENSE-MIT) or the [Apache License (Version 2.0)](https://github.com/jzombie/rust-docker-embed/blob/main/LICENSE-APACHE), at your option.

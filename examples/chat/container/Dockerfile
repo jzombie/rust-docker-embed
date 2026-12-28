@@ -58,10 +58,10 @@ RUN sed -i \
       -e '/^default-members = \[/,/^\]/{ /^default-members = \[/s/.*/default-members = ["crates\/extras", "examples\/chat\/chat-service-definition", "examples\/chat\/container\/wasm-client"]/; /^default-members = \[/!d; }' \
       -e '/^\[patch\.crates-io\]/,/^\[/{ /oxdock/d; }' \
       Cargo.toml \
- && cargo build --release --target wasm32-unknown-unknown -p docker-embed-chat-wasm-client \
+ && cargo build --release --target wasm32-unknown-unknown -p docker-embed-chat-example-wasm-client \
  && wasm-bindgen --target web \
       --out-dir /out/wasm \
-      target/wasm32-unknown-unknown/release/docker_embed_chat_wasm_client.wasm
+      target/wasm32-unknown-unknown/release/docker_embed_chat_example_wasm_client.wasm
 
 # --- Stage 2: build the frontend (TypeScript + Vite) -----------------
 FROM node:22-alpine AS build

@@ -89,3 +89,6 @@ pub use tar;
 
 #[cfg(feature = "test-util")]
 pub use tempfile;
+
+#[cfg(feature = "test-util")]
+pub use toml_edit;

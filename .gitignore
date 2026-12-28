@@ -3,5 +3,7 @@
 .docker-embed/
 /.test-prebuilt
 container-artifacts/
+/prebuilt-containers/
+/.oxdock-pre-build-artifact/
 .oxdock-staging.lock
 .oxdock-staging-*
