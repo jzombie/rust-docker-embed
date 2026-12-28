@@ -4,6 +4,20 @@ pub use docker_embed_macros::docker_embed;
 pub use docker_embed_shared::{DEFAULT_OUT_DIR, IMAGE_TAG_MARKER, MARKER_FILE, SCRATCH_DIR};
 pub use oxdock::oxdock_embed;
 
+/// Access to a `docker_embed!` declaration's embedded files
+/// by path.
+///
+/// Implemented by every asset struct `docker_embed!`
+/// generates, so downstream service crates can accept a
+/// caller's asset type directly (for example
+/// `PythonInterpreter::instantiate::<Py313>()`) instead of
+/// making callers unwrap `get(...)` themselves.
+pub trait EmbeddedAssets {
+    /// The embedded bytes for `path`, or `None` when the
+    /// declaration did not embed that file.
+    fn embedded_get(path: &str) -> Option<std::borrow::Cow<'static, [u8]>>;
+}
+
 #[cfg(feature = "cli")]
 pub mod clean;
 

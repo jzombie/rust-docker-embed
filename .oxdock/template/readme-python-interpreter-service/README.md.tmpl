@@ -4,13 +4,18 @@
 
 An embedded Python interpreter for your Rust binary.
 
-This crate embeds the interpreter itself: at compile time its
-container downloads a standalone CPython build
-([python-build-standalone](https://github.com/astral-sh/python-build-standalone))
-for your platform and embeds it. At runtime, `instantiate()`
-unpacks that tree into a temp folder (deleted when the handle is
-dropped) and you spawn Python from it like any other program. No
-host Python is needed, and no container runs at runtime.
+This crate is the runtime half: it unpacks an embedded CPython
+tarball into a temp folder (deleted when the handle is dropped)
+and spawns Python from it like any other program. No host Python
+is needed, and no container runs at runtime.
+
+Which Python version gets compiled into your binary is your
+choice. Declare a `docker_embed!` asset in your own crate
+against the `container/Dockerfile` this crate ships (your
+`build.rs` materializes it via `prepare_python_container`),
+with your chosen version/build as Docker build args, and hand
+the asset struct type to `instantiate`. Declare a second asset alongside
+the first to embed two versions in one binary.
 
 Your app code stays yours: this crate contains no application
 code at all. See [`examples/python/`](../../../../examples/python/README.md)
@@ -18,12 +23,29 @@ for a complete runnable version.
 
 ## Use it
 
-```rust,no_run
+```rust,ignore
+use docker_embed::docker_embed;
 use docker_embed_python_interpreter_service::PythonInterpreter;
 
+// Your chosen Python version, baked in at compile time.
+// Your build.rs calls prepare_python_container() from this
+// crate to materialize container-python/Dockerfile and
+// publish OXDOCK_PYTHON_TRIPLE (see the example).
+docker_embed! {
+    name: Py313,
+    context: "container-python",
+    dest: "dist",
+    out_dir: "container-artifacts/python-<version>-<build>/\{{ env:OXDOCK_PYTHON_TRIPLE }}",
+    build_args: [
+        "PYTHON_VERSION=<version>",
+        "PYTHON_BUILD=<build>",
+        "PYTHON_TRIPLE=\{{ env:OXDOCK_PYTHON_TRIPLE }}",
+    ],
+    inherit_env: [OXDOCK_PYTHON_TRIPLE],
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Unpack the embedded interpreter (prints extraction progress).
-    let python = PythonInterpreter::instantiate()?;
+    let python = PythonInterpreter::instantiate::<Py313>()?;
 
     // Your script and its arguments (see below).
     let script_path = python.root().join("app.py");
@@ -31,9 +53,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Run one script to completion.
     let _output = python.run(&script_path, &args)?;
-
-    // Or spawn a long-lived process and watch its output.
-    let _child = python.spawn(&script_path, &args)?;
     Ok(())
 }
 ```
@@ -46,18 +65,30 @@ to the script as-is.
 
 ## Good to know
 
-- The interpreter version is pinned in this crate's
-  `src/lib.rs` (see the example README's "Switching Python
-  versions"). Per-triple builds are staged under
-  `container-artifacts/<triple>/`, so cross-compiling for
-  Windows/macOS/Linux from one machine works.
+- The version pair is the `PYTHON_VERSION` / `PYTHON_BUILD`
+  build args of your declaration (the example's `Py313` in
+  `examples/python/src/main.rs` currently embeds
+  {{ $global.python.version }} from build
+  {{ $global.python.build }}). Change the pair there and
+  rebuild; keep it on a supported CPython from a current
+  python-build-standalone release.
+- Per-triple builds are staged under your crate's
+  `container-artifacts/python-<version>-<build>/<triple>/`,
+  so cross-compiling for Windows/macOS/Linux from one
+  machine works. Keep every declaration's staging slot
+  disjoint from the others (for example an `app` slot
+  beside the `python-...` slot): embeds gather
+  recursively, so a nested slot is swept into its parent
+  declaration. Each `instantiate` call unpacks a fresh,
+  isolated tree.
 - Extraction takes a few seconds on first run per process (it
   unpacks ~3,600 files) and prints progress to stderr while it
   goes. That cost is paid by every run: there is no on-disk
   cache, by design.
-- Shipping this crate to crates.io needs the staged
-  `container-artifacts/<triple>` trees force-included like other
-  embeds (see the main README's publishing section); the
-  tarball is too large for a plain git commit workflow.
+- Shipping a crate that declares a Python asset to crates.io
+  needs its staged `container-artifacts/python-<version>-<build>/<triple>`
+  tree force-included like other embeds (see the main README's
+  publishing section); the tarball is too large for a plain
+  git commit workflow.
 
 {{ $files.shared.footer }}

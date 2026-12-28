@@ -12,7 +12,8 @@
 #     Distinct from oxdock_version (the library dependency
 #     version, which runs ahead of released renderers).
 #   python.version, python.build: the PYTHON_VERSION /
-#     PYTHON_BUILD build args in the python interpreter service.
+#     PYTHON_BUILD build args in the Py313 declaration in
+#     examples/python/src/main.rs.
 #   vite.dev_port: DEFAULT_DEV_PORT in the vite dev service.
 #   python.example_port: PORT in the python example app.
 # It also regenerates each crate template's values.json: the
@@ -96,7 +97,7 @@ LET $workspace_url: STRING = $manifest.package.repository
 LET $license_mit_url: STRING = "{{ $workspace_url }}/blob/main/LICENSE-MIT"
 LET $license_apache_url: STRING = "{{ $workspace_url }}/blob/main/LICENSE-APACHE"
 
-LET $python_src: STRING = READ "crates/services/embedded/python-interpreter-service/src/lib.rs"
+LET $python_src: STRING = READ "examples/python/src/main.rs"
 LET $python_lines: LIST<STRING> = TEXT_SPLIT($python_src, "\n")
 LET $python_version: STRING = ""
 LET $python_build: STRING = ""
@@ -113,10 +114,10 @@ FOR $line: STRING IN $python_lines {
   }
 }
 IF $python_version == "" {
-  FAIL "pre-render hook: PYTHON_VERSION not found in python-interpreter-service src/lib.rs"
+  FAIL "pre-render hook: PYTHON_VERSION not found in examples/python src/main.rs"
 }
 IF $python_build == "" {
-  FAIL "pre-render hook: PYTHON_BUILD not found in python-interpreter-service src/lib.rs"
+  FAIL "pre-render hook: PYTHON_BUILD not found in examples/python src/main.rs"
 }
 
 LET $python_app_src: STRING = READ "examples/python/container/app.py"

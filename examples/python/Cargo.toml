@@ -11,3 +11,4 @@ docker-embed-python-interpreter-service.workspace = true
 
 [build-dependencies]
 docker-embed.workspace = true
+docker-embed-python-interpreter-service.workspace = true

@@ -9,12 +9,32 @@ docker_embed! {
     name: Assets,
     context: "container",
     dest: "dist",
-    out_dir: "container-artifacts",
+    out_dir: "container-artifacts/app",
     assert_contains: ("app.py", "HTTPServer"),
 }
 
+// The Python version compiled into this binary: the
+// PYTHON_VERSION / PYTHON_BUILD pair below is the switch.
+// Change it (to a version/build that exists in that
+// python-build-standalone release series) and rebuild.
+// Its staging slot is a sibling of Assets' slot, not nested
+// inside it: embeds gather recursively, so nesting would
+// sweep this tarball into Assets as well.
+docker_embed! {
+    name: Py313,
+    context: "container-python",
+    dest: "dist",
+    out_dir: "container-artifacts/python-3.13.18-20261215/{{ env:OXDOCK_PYTHON_TRIPLE }}",
+    build_args: [
+        "PYTHON_VERSION=3.13.18",
+        "PYTHON_BUILD=20261215",
+        "PYTHON_TRIPLE={{ env:OXDOCK_PYTHON_TRIPLE }}",
+    ],
+    inherit_env: [OXDOCK_PYTHON_TRIPLE],
+}
+
 fn main() -> ExitCode {
-    let python = match PythonInterpreter::instantiate() {
+    let python = match PythonInterpreter::instantiate::<Py313>() {
         Ok(python) => python,
         Err(err) => {
             eprintln!("failed to instantiate the embedded Python interpreter: {err}");
@@ -66,5 +86,22 @@ fn main() -> ExitCode {
             return ExitCode::from(code as u8);
         }
         std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn embedded_python_runs_a_script() {
+        let python = PythonInterpreter::instantiate::<Py313>().expect("instantiate Py313");
+        let script = python.root().join("version.py");
+        std::fs::write(&script, "import sys; print(sys.version)\n").expect("write script");
+        let mut output = python.run(&script, &[]).expect("run script");
+        let stdout = output.stdout_string().expect("stdout");
+        let stderr = output.stderr_string().unwrap_or_default();
+        assert_eq!(output.exit_code, 0, "{stderr}");
+        assert!(stdout.contains("3.13.18"), "wrong version ran: {stdout}");
     }
 }

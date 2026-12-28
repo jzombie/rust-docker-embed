@@ -2,10 +2,13 @@
 
 # Build stage: fetch the standalone CPython for $PYTHON_TRIPLE and repack it.
 FROM debian:bookworm-slim AS build
-ARG PYTHON_VERSION=3.13.18
-ARG PYTHON_BUILD=20261215
-ARG PYTHON_TRIPLE=x86_64-unknown-linux-gnu
-RUN apt-get update \
+ARG PYTHON_VERSION
+ARG PYTHON_BUILD
+ARG PYTHON_TRIPLE
+RUN : "${PYTHON_VERSION:?PYTHON_VERSION build arg is required}" \
+    "${PYTHON_BUILD:?PYTHON_BUILD build arg is required}" \
+    "${PYTHON_TRIPLE:?PYTHON_TRIPLE build arg is required}" \
+ && apt-get update \
  && apt-get install -y --no-install-recommends curl ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
  && curl -fsSL "https://github.com/astral-sh/python-build-standalone/releases/download/${PYTHON_BUILD}/cpython-${PYTHON_VERSION}+${PYTHON_BUILD}-${PYTHON_TRIPLE}-install_only_stripped.tar.gz" -o /tmp/python.tar.gz \
