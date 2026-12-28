@@ -18,50 +18,17 @@ permissions:
   contents: read
 
 jobs:
-  # Real Linux builds of every compile-time embed (see
-  # .github/actions/prebuilt-containers/build.oxfile; staging dirs
-  # are discovered by their .oxdock_hash marker, never listed).
-  # The tarball rides to every test leg, where the embeds'
-  # fingerprints validate and Docker is never invoked. Only
-  # the registry is cached: a restored target/ could let Cargo
-  # skip macro expansion and produce no staging at all.
+  # Real Linux builds of every compile-time embed, one
+  # package/triple leg per runner (see
+  # .github/workflows/prebuild-containers.yml; staging dirs
+  # are discovered by their .oxdock_hash marker, never
+  # listed). The tarball rides to every test leg, where the
+  # embeds' fingerprints validate and Docker is never
+  # invoked.
   prebuild-containers:
     name: prebuild containers
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Cargo registry
-        uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-          key: linux-cargo-registry-${{ hashFiles('Cargo.lock') }}
-          restore-keys: |
-            linux-cargo-registry-
-
-      - name: Install OxDock
-        uses: jzombie/rust-oxdock@v0.60.0-alpha
-        with:
-          product: oxdock
-          version: v0.60.0-alpha
-
-      - name: Build container staging
-        run: oxdock .github/actions/prebuilt-containers/build.oxfile
-
-      - name: Upload prebuilt containers
-        uses: actions/upload-artifact@v7
-        with:
-          name: prebuilt-containers
-          path: prebuilt-containers
-          if-no-files-found: error
-          retention-days: 1
+    permissions: {contents: read}
+    uses: ./.github/workflows/prebuild-containers.yml
 
   test_matrix:
     name: test (OS=${{ matrix.os }}, Flags=${{ matrix.flags }})

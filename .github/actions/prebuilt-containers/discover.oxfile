@@ -1,0 +1,238 @@
+# Prebuild discovery: scans the workspace and writes the
+# prebuild matrix to $GITHUB_OUTPUT as one JSON line:
+# - one `any` leg per package with a `docker_embed!`
+#   invocation (host-independent staging),
+# - one leg per (env-templated package, target triple),
+# - one `doctests` leg (stages embeds produced by
+#   doctests, which are not owned by any package build).
+# Runs in seconds: no Rust toolchain, no Docker.
+
+IMPORT [STD];
+INHERIT_ENV [PREBUILD_TARGET_TRIPLES, GITHUB_OUTPUT];
+WORKSPACE LOCAL;
+
+# Collect every workspace package directory.
+#
+# Used below for nested-package pruning:
+# - A source file belongs to the innermost package
+#   directory containing it.
+LET $manifests: LIST<STRING> = GLOB("**/Cargo.toml");
+LET $pkg_dirs: LIST<STRING> = [];
+FOR $manifest: STRING IN $manifests {
+  # Prune build output and VCS internals wherever they sit.
+  #
+  # - A nested package's `target/` (the fixture test creates
+  #   `examples/minimal/target/`) must not pollute discovery.
+  IF TEXT_STARTS_WITH($manifest, "target/") { CONTINUE; }
+  IF CONTAINS($manifest, "/target/") { CONTINUE; }
+  IF TEXT_STARTS_WITH($manifest, ".git/") { CONTINUE; }
+  LET $doc: MAP<ANY> = LOAD_TOML($manifest);
+  IF !HAS_KEY($doc, "package") { CONTINUE; }
+  LET $dir: STRING = PATH_DIR($manifest);
+  IF $dir == "" { $dir = "."; }
+  LIST_APPEND $pkg_dirs $dir;
+}
+
+# Resolve workspace membership from the root manifest.
+#
+# Only workspace members can be emitted as legs (they are
+# the packages `cargo build -p` can address from the root);
+# the all-manifest scan above stays only for nested-package
+# pruning. Member and exclude entries may be globs, so both
+# are expanded through GLOB against the tree.
+LET $root_doc: MAP<ANY> = LOAD_TOML("Cargo.toml");
+LET $ws: MAP<ANY> = $root_doc.workspace;
+LET $members: LIST<STRING> = ["."];
+IF HAS_KEY($ws, "members") { $members = $ws.members; }
+LET $excludes: LIST<STRING> = [];
+IF HAS_KEY($ws, "exclude") { $excludes = $ws.exclude; }
+LET $member_dirs: LIST<STRING> = [];
+FOR $member: STRING IN $members {
+  IF $member == "." {
+    IF !CONTAINS($member_dirs, ".") { LIST_APPEND $member_dirs "."; }
+  }
+  IF $member != "." {
+    LET $member_glob: STRING = TEXT_JOIN([$member, "/Cargo.toml"], "");
+    FOR $member_manifest: STRING IN GLOB($member_glob) {
+      LET $member_dir: STRING = PATH_DIR($member_manifest);
+      IF $member_dir == "" { $member_dir = "."; }
+      IF !CONTAINS($member_dirs, $member_dir) { LIST_APPEND $member_dirs $member_dir; }
+    }
+  }
+}
+# Cargo implicitly includes the root package as a member
+# when the root manifest defines both `[package]` and
+# `[workspace]`, even if `members` omits `"."`.
+IF HAS_KEY($root_doc, "package") {
+  IF !CONTAINS($member_dirs, ".") { LIST_APPEND $member_dirs "."; }
+}
+
+# Expand `[workspace] exclude` entries through GLOB (they
+# may be globs), keeping each literal entry too so plain
+# directory prefixes still match nested members.
+LET $excluded_dirs: LIST<STRING> = [];
+FOR $exclude: STRING IN $excludes {
+  IF !CONTAINS($excluded_dirs, $exclude) { LIST_APPEND $excluded_dirs $exclude; }
+  FOR $excluded_path: STRING IN GLOB($exclude) {
+    LET $excluded_dir: STRING = "{{ $excluded_path }}";
+    IF !CONTAINS($excluded_dirs, $excluded_dir) { LIST_APPEND $excluded_dirs $excluded_dir; }
+  }
+}
+
+# Classify packages by their owned sources.
+#
+# A package has embeds when it is:
+# - A workspace member (not excluded), and
+# - Not a proc-macro crate, and
+# - Owner of a source file with a non-comment
+#   `docker_embed!` invocation line.
+#
+# It additionally needs per-target legs when a
+# non-comment line templates an env var into the embed.
+# (Whole-file substring matching would also match crates
+# whose docs merely mention both spellings.)
+LET $any_pkgs: LIST<STRING> = [];
+LET $target_pkgs: LIST<STRING> = [];
+FOR $manifest: STRING IN $manifests {
+  IF TEXT_STARTS_WITH($manifest, "target/") { CONTINUE; }
+  IF CONTAINS($manifest, "/target/") { CONTINUE; }
+  IF TEXT_STARTS_WITH($manifest, ".git/") { CONTINUE; }
+  LET $doc: MAP<ANY> = LOAD_TOML($manifest);
+  IF !HAS_KEY($doc, "package") { CONTINUE; }
+  IF HAS_KEY($doc, "lib") {
+    LET $lib: MAP<ANY> = $doc.lib;
+    LET $proc_macro: ANY = GET($lib, "proc-macro", false);
+    IF $proc_macro == true { CONTINUE; }
+  }
+  LET $dir: STRING = PATH_DIR($manifest);
+  IF $dir == "" { $dir = "."; }
+  IF !CONTAINS($member_dirs, $dir) { CONTINUE; }
+  LET $is_excluded: BOOL = false;
+  FOR $excluded_dir: STRING IN $excluded_dirs {
+    LET $exclude_prefix: STRING = TEXT_JOIN([$excluded_dir, "/"], "");
+    IF $dir == $excluded_dir || TEXT_STARTS_WITH($dir, $exclude_prefix) { $is_excluded = true; }
+  }
+  IF $is_excluded { CONTINUE; }
+  LET $pattern: STRING = "{{ $dir }}/**/*.rs";
+  IF $dir == "." { $pattern = "**/*.rs"; }
+  LET $name: STRING = $doc.package.name;
+  LET $has_invoke: BOOL = false;
+  LET $has_env_template: BOOL = false;
+  FOR $src: STRING IN GLOB($pattern) {
+    IF TEXT_STARTS_WITH($src, "target/") { CONTINUE; }
+    IF CONTAINS($src, "/target/") { CONTINUE; }
+    IF TEXT_STARTS_WITH($src, ".git/") { CONTINUE; }
+    LET $nested: BOOL = false;
+    FOR $other: STRING IN $pkg_dirs {
+      IF $other != $dir {
+        # Pruning rule:
+        # - Only a package nested inside this one prunes
+        #   its files.
+        # - An ancestor package must not prune this
+        #   package's own sources (the root package
+        #   contains every other package).
+        LET $is_child_pkg: BOOL = $dir == ".";
+        IF !$is_child_pkg {
+          IF TEXT_STARTS_WITH($other, "{{ $dir }}/") { $is_child_pkg = true; }
+        }
+        IF $is_child_pkg {
+          IF TEXT_STARTS_WITH($src, "{{ $other }}/") { $nested = true; }
+        }
+      }
+    }
+    IF $nested { CONTINUE; }
+    LET $text: STRING = READ $src;
+    FOR $line: STRING IN TEXT_SPLIT($text, "\n") {
+      LET $trimmed: STRING = TEXT_TRIM($line);
+      IF TEXT_STARTS_WITH($trimmed, "//") { CONTINUE; }
+      IF TEXT_STARTS_WITH($trimmed, "/*") { CONTINUE; }
+      IF TEXT_STARTS_WITH($trimmed, "*") { CONTINUE; }
+      IF TEXT_STARTS_WITH($trimmed, "docker_embed!") { $has_invoke = true; }
+      IF TEXT_STARTS_WITH($trimmed, "docker_embed::docker_embed!") { $has_invoke = true; }
+      IF CONTAINS($trimmed, "::docker_embed!") { $has_invoke = true; }
+      IF CONTAINS($trimmed, "{{ env:") || CONTAINS($trimmed, "{{env:") { $has_env_template = true; }
+    }
+  }
+  IF $has_invoke {
+    LIST_APPEND $any_pkgs $name;
+  }
+  IF $has_invoke && $has_env_template {
+    LIST_APPEND $target_pkgs $name;
+  }
+}
+
+# Resolve the per-target triple list.
+#
+# Source:
+# - `$PREBUILD_TARGET_TRIPLES` when set non-empty.
+# - Otherwise `[workspace.metadata.release] release_targets`
+#   (tests, lint, and release all leave it unset): the one
+#   list the release pipeline resolves its legs from.
+#
+# Deliberate coupling:
+# - Tests/lint prebuild the whole release list even though
+#   their legs consume a subset.
+# - No second list exists to drift.
+# - Dropping a release target drops its prebuild everywhere.
+#
+# Filtering:
+# - Entries may carry an `@os` suffix; the triple is the
+#   part before it.
+# - Repeats after suffix stripping are skipped.
+# - The host triple is skipped: the native `any` leg
+#   already stages it, and passing it to --target would
+#   only fork the cache.
+LET $triples_text: STRING = TEXT_TRIM(env:PREBUILD_TARGET_TRIPLES);
+IF $triples_text == "" {
+  LET $root: MAP<ANY> = LOAD_TOML("Cargo.toml");
+  LET $targets: LIST<STRING> = $root.workspace.metadata.release.release_targets;
+  $triples_text = TEXT_JOIN($targets, " ");
+}
+LET $compile_info: MAP<ANY> = COMPILE_INFO();
+LET $host_triple: STRING = $compile_info.host;
+LET $triples: LIST<STRING> = [];
+LET $triple_parts: LIST<STRING> = TEXT_SPLIT($triples_text, " ");
+FOR $raw_triple: STRING IN $triple_parts {
+  IF $raw_triple == "" { CONTINUE; }
+  LET $at_parts: LIST<STRING> = TEXT_SPLIT($raw_triple, "@");
+  LET $triple: STRING = $at_parts.0;
+  IF $triple == $host_triple { CONTINUE; }
+  IF CONTAINS($triples, $triple) { CONTINUE; }
+  LIST_APPEND $triples $triple;
+}
+
+# Build the matrix legs as native values and encode them
+# with TO_JSON (no hand-built JSON text).
+#
+# Native-leg labeling: a per-target package's native leg
+# also stages its host-triple container, so it carries
+# the host triple; `(any)` is reserved for packages whose
+# embeds are host-independent.
+TYPE LEG = MAP<name: STRING, package: STRING, triple: STRING, kind: STRING>;
+LET $legs: LIST<LEG> = [];
+FOR $pkg: STRING IN $any_pkgs {
+  LET $leg_triple: STRING = "any";
+  IF CONTAINS($target_pkgs, $pkg) { $leg_triple = $host_triple; }
+  LET $name: STRING = TEXT_JOIN([$pkg, " (", $leg_triple, ")"], "");
+  LET $leg: LEG = {name: $name, package: $pkg, triple: $leg_triple, kind: "any"};
+  LIST_APPEND $legs $leg;
+}
+FOR $pkg: STRING IN $target_pkgs {
+  FOR $triple: STRING IN $triples {
+    LET $name: STRING = TEXT_JOIN([$pkg, " (", $triple, ")"], "");
+    LET $leg: LEG = {name: $name, package: $pkg, triple: $triple, kind: "target"};
+    LIST_APPEND $legs $leg;
+  }
+}
+LET $doctest_leg: LEG = {name: "doctests (any)", package: "doctests", triple: "any", kind: "doctests"};
+LIST_APPEND $legs $doctest_leg;
+LET $json: STRING = TEXT_TRIM(TO_JSON($legs));
+ECHO "prebuild matrix: {{ $json }}";
+
+LET $gh_out: STRING = "{{ env:GITHUB_OUTPUT }}";
+IF $gh_out == "" {
+  FAIL "GITHUB_OUTPUT is not set; discovery must run as a GitHub Actions step";
+}
+WORKSPACE SYSTEM;
+APPEND_LINE $gh_out "matrix={{ $json }}";
+WORKSPACE LOCAL;

@@ -1,0 +1,128 @@
+name: prebuild-containers
+
+# Producer for the container-staging bundle every other
+# workflow restores (.github/actions/prebuilt-containers):
+# `discover` scans the workspace for embed packages and
+# target triples and emits a dynamic matrix; each leg
+# builds one package for one triple (or the host) on its
+# own runner and uploads its staging bundle; `collect`
+# merges the leg bundles into the single
+# `prebuilt-containers` artifact downstream jobs expect.
+# Only the Cargo registry is cached: a restored target/
+# could let Cargo skip macro expansion and produce no
+# staging at all.
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: "Git ref to check out (empty = the triggering commit)"
+        required: false
+        type: string
+        default: ""
+
+jobs:
+  discover:
+    name: discover
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.discover.outputs.matrix }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Install OxDock
+        uses: jzombie/rust-oxdock@v0.60.0-alpha
+        with:
+          product: oxdock
+          version: v0.60.0-alpha
+
+      - name: Discover prebuild legs
+        id: discover
+        run: oxdock .github/actions/prebuilt-containers/discover.oxfile
+
+  prebuild:
+    name: prebuild ${{ matrix.leg.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    needs: discover
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: ${{ fromJson(needs.discover.outputs.matrix) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+          key: linux-cargo-registry-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            linux-cargo-registry-
+
+      - name: Install OxDock
+        uses: jzombie/rust-oxdock@v0.60.0-alpha
+        with:
+          product: oxdock
+          version: v0.60.0-alpha
+
+      - name: Build container staging (leg)
+        env:
+          PREBUILD_LEG_PACKAGE: ${{ matrix.leg.package }}
+          PREBUILD_LEG_TRIPLE: ${{ matrix.leg.triple }}
+          PREBUILD_LEG_KIND: ${{ matrix.leg.kind }}
+        run: oxdock .github/actions/prebuilt-containers/build-leg.oxfile
+
+      - name: Upload leg staging
+        uses: actions/upload-artifact@v7
+        with:
+          name: prebuilt-leg-${{ matrix.leg.package }}-${{ matrix.leg.triple }}
+          path: prebuilt-leg
+          if-no-files-found: error
+          retention-days: 1
+
+  collect:
+    name: collect
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: prebuild
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Install OxDock
+        uses: jzombie/rust-oxdock@v0.60.0-alpha
+        with:
+          product: oxdock
+          version: v0.60.0-alpha
+
+      - name: Download leg staging
+        uses: actions/download-artifact@v8
+        with:
+          pattern: prebuilt-leg-*
+          path: legs
+
+      - name: Collect leg staging
+        run: oxdock .github/actions/prebuilt-containers/collect.oxfile
+
+      - name: Upload prebuilt containers
+        uses: actions/upload-artifact@v7
+        with:
+          name: prebuilt-containers
+          path: prebuilt-containers
+          if-no-files-found: error
+          retention-days: 1
