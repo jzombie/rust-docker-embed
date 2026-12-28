@@ -89,17 +89,18 @@ fn main() {
     // listeners instead of binding host/port itself. Every
     // publish to `web` serves; a `dev` publish (debug only)
     // is proxied to Vite by vite-dev-service below.
-    let bound = match args
-        .endpoints
-        .bind_exposed(&exposed(), Some(default_listen()))
-    {
-        Ok(bound) => bound,
-        Err(err) => {
-            eprintln!("error: failed to bind endpoint mapping: {err}");
-            std::process::exit(1);
-        }
-    };
     let web = web_endpoint();
+    let bound =
+        match args
+            .endpoints
+            .bind_exposed_with_default_for(&exposed(), &web, default_listen())
+        {
+            Ok(bound) => bound,
+            Err(err) => {
+                eprintln!("error: failed to bind endpoint mapping: {err}");
+                std::process::exit(1);
+            }
+        };
     let listeners = match bound.listeners_for(&web) {
         Ok(listeners) if !listeners.is_empty() => listeners,
         Ok(_) => {
@@ -121,6 +122,7 @@ fn main() {
             Path::new(env!("CARGO_MANIFEST_DIR")),
             Path::new("embedded-app"),
             &bound,
+            &web,
         );
         match docker_embed_vite_dev_service::start(&config) {
             Ok(server) => Some(server),

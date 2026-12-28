@@ -53,6 +53,10 @@ pub mod proxy;
 #[cfg(feature = "proxy")]
 pub use proxy::proxy_router;
 
+/// Crate-wide constants: see the module for the full list.
+#[cfg(feature = "proxy")]
+pub(crate) mod constants;
+
 /// Build the asset-serving router for `A` under `prefix` (e.g.
 /// `"dist"`), without binding or blocking. [`serve`] is exactly
 /// this router handed to [`serve_router`]; compose this router

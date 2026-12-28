@@ -33,7 +33,9 @@ ECHO "building prebuild leg kind={{ $kind }} package={{ $pkg }} triple={{ $tripl
 # The builds for this leg:
 # - `any`: package builds on the host triple (debug,
 #   release for `cfg(not(debug_assertions))` embeds, and
-#   a no-default-features check for feature-gated ones).
+#   no-default-features checks, debug and release alike,
+#   for feature-gated ones; the host triple gets no
+#   `target` leg of its own).
 # - `target`: package checks for one foreign triple (all
 #   four profile/feature combinations, in a per-triple
 #   target dir; `cargo check` runs the real macro, hence
@@ -47,6 +49,7 @@ IF $kind == "any" {
   RUN ["cargo", "build", "-p", $pkg, "--all-targets", "--all-features"];
   RUN ["cargo", "build", "-p", $pkg, "--release", "--all-targets", "--all-features"];
   RUN ["cargo", "check", "-p", $pkg, "--all-targets", "--no-default-features"];
+  RUN ["cargo", "check", "-p", $pkg, "--release", "--all-targets", "--no-default-features"];
 }
 IF $kind == "target" {
   RUN ["rustup", "target", "add", $triple];
@@ -100,6 +103,12 @@ ECHO "leg staging directories:";
 FOR $dir: PATH IN $staging {
   ECHO "  {{ $dir }}";
   APPEND_LINE "prebuilt-leg/staging-dirs.txt" "{{ $dir }}";
+  # Sidecar digest: the collector compares `.oxdock_hash`
+  # contents whenever two legs stage the same directory, so
+  # a colliding slot with divergent content fails closed
+  # instead of silently keeping the first copy.
+  LET $hash_text: STRING = READ "{{ $dir }}/.oxdock_hash";
+  WRITE "prebuilt-leg/staging-{{ $index }}.oxdock_hash" $hash_text;
   ARCHIVE $dir "prebuilt-leg/staging-{{ $index }}.tar.gz";
   $index = $index + 1;
 }

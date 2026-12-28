@@ -20,6 +20,8 @@ use docker_embed_extras::axum::{
 use docker_embed_extras::futures_util::{SinkExt, StreamExt};
 use docker_embed_extras::{reqwest, tokio, tokio_tungstenite};
 
+use crate::constants::MAX_PROXY_BODY_BYTES;
+
 /// Build a fallback router that proxies all traffic to
 /// `http://upstream_host:upstream_port` (and `ws://` for upgrades).
 pub fn proxy_router(upstream_host: &str, upstream_port: u16) -> Router {
@@ -107,7 +109,7 @@ async fn proxy_fallback(
         }
         builder = builder.header(name.clone(), value.clone());
     }
-    let bytes = match axum::body::to_bytes(body, 64 * 1024 * 1024).await {
+    let bytes = match axum::body::to_bytes(body, MAX_PROXY_BODY_BYTES).await {
         Ok(bytes) => bytes,
         Err(err) => {
             return (

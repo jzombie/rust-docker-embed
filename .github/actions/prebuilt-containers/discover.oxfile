@@ -96,19 +96,30 @@ FOR $manifest: STRING IN $manifests {
     }
     IF $nested { CONTINUE; }
     LET $text: STRING = READ $src;
+    # Per-file flags, merged only when this file invokes an
+    # embed: an unrelated env-template string in a file with
+    # no invocation must not force per-target legs. Matching
+    # is containment-based, not line-leading, so invocations
+    # behind attributes or other prefixes are still found;
+    # comment lines are skipped above, which keeps doc
+    # mentions from matching.
+    LET $file_has_invoke: BOOL = false;
+    LET $file_has_env: BOOL = false;
     FOR $line: STRING IN TEXT_SPLIT($text, "\n") {
       LET $trimmed: STRING = TEXT_TRIM($line);
       IF TEXT_STARTS_WITH($trimmed, "//") { CONTINUE; }
       IF TEXT_STARTS_WITH($trimmed, "/*") { CONTINUE; }
       IF TEXT_STARTS_WITH($trimmed, "*") { CONTINUE; }
-      IF TEXT_STARTS_WITH($trimmed, "docker_embed!") { $has_invoke = true; }
-      IF TEXT_STARTS_WITH($trimmed, "docker_embed::docker_embed!") { $has_invoke = true; }
-      IF CONTAINS($trimmed, "::docker_embed!") { $has_invoke = true; }
-      IF TEXT_STARTS_WITH($trimmed, "embed_python!") || CONTAINS($trimmed, "::embed_python!") {
-        $has_invoke = true;
-        $has_env_template = true;
+      IF CONTAINS($trimmed, "docker_embed!") { $file_has_invoke = true; }
+      IF CONTAINS($trimmed, "embed_python!") {
+        $file_has_invoke = true;
+        $file_has_env = true;
       }
-      IF CONTAINS($trimmed, "{{ env:") || CONTAINS($trimmed, "{{env:") { $has_env_template = true; }
+      IF CONTAINS($trimmed, "{{ env:") || CONTAINS($trimmed, "{{env:") { $file_has_env = true; }
+    }
+    IF $file_has_invoke {
+      $has_invoke = true;
+      IF $file_has_env { $has_env_template = true; }
     }
   }
   IF $has_invoke {
@@ -127,11 +138,14 @@ FOR $manifest: STRING IN $manifests {
 #   (tests, lint, and release all leave it unset): the one
 #   list the release pipeline resolves its legs from.
 #
-# Deliberate coupling:
+# Deliberate coupling, narrowed:
 # - Tests/lint prebuild the whole release list even though
 #   their legs consume a subset.
-# - No second list exists to drift.
-# - Dropping a release target drops its prebuild everywhere.
+# - The CI runner host triples are always unioned in
+#   below, so dropping a release target cannot break the
+#   `rust-tests`/`rust-lint` runners for that OS: their
+#   native staging exists whether or not it is a release
+#   target.
 #
 # Filtering:
 # - Entries may carry an `@os` suffix; the triple is the
@@ -157,6 +171,14 @@ FOR $raw_triple: STRING IN $triple_parts {
   IF $triple == $host_triple { CONTINUE; }
   IF CONTAINS($triples, $triple) { CONTINUE; }
   LIST_APPEND $triples $triple;
+}
+# Union the CI runner host triples (Linux, macOS, Windows)
+# so test/lint legs always find their native staging,
+# even if a runner triple drops out of `release_targets`.
+FOR $required_triple: STRING IN ["x86_64-unknown-linux-gnu", "aarch64-apple-darwin", "x86_64-pc-windows-msvc"] {
+  IF $required_triple == $host_triple { CONTINUE; }
+  IF CONTAINS($triples, $required_triple) { CONTINUE; }
+  LIST_APPEND $triples $required_triple;
 }
 
 # Build the matrix legs as native values and encode them

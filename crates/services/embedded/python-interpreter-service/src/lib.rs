@@ -6,8 +6,8 @@
 //! and spawns it natively. Which Python version gets
 //! compiled into a binary is the caller's decision: declare
 //! it with [`embed_python`] in your own crate (name,
-//! version, build, optional packages) and hand the asset
-//! struct type to [`PythonInterpreter::instantiate`].
+//! version, build, optional packages and sha256) and hand
+//! the asset struct type to [`PythonInterpreter::instantiate`].
 //! Third-party wheels bundle through the macro's
 //! `packages` list (standard requirement strings, resolved
 //! per target triple at build time). To customize the
@@ -50,13 +50,16 @@ use docker_embed_extras::line_ending::LineEnding;
 
 pub use docker_embed_python_interpreter_service_macros::embed_python;
 
+/// Crate-wide constants (the supported-triples allowlist
+/// among them): see the module for the full list.
+pub mod constants;
+
+pub use constants::SUPPORTED_PYTHON_TRIPLES;
+
+use constants::CONTAINER_DOCKERFILE;
+
 #[cfg(test)]
 use docker_embed_extras::{flate2, tar};
-
-/// The canonical parameterized Python container file,
-/// embedded so caller build scripts can materialize it
-/// without a workspace checkout path.
-const CONTAINER_DOCKERFILE: &str = include_str!("../embedded-app/Dockerfile");
 
 /// Prepare the caller's local Python Docker context and
 /// asset-triple environment for a `docker_embed!`
@@ -66,10 +69,14 @@ const CONTAINER_DOCKERFILE: &str = include_str!("../embedded-app/Dockerfile");
 /// crate). It:
 /// - writes this crate's `embedded-app/Dockerfile` to
 ///   `container-python/Dockerfile` in your crate root,
-///   rewriting only when the content changed, and emits the
+///   rewriting only when the content changed, removes any
+///   other entries in `container-python/`, and emits the
 ///   rerun directives that refresh it when it does;
-/// - watches `container-python/` via
-///   `docker_embed::watch`;
+/// - watches both `container-python/Dockerfile` (in-place
+///   edits) and `container-python/` (new files) via
+///   `docker_embed::watch`; Cargo's directory watch tracks
+///   the directory entry, not in-place file edits, so the
+///   file watch is what re-runs this script on edits;
 /// - publishes `OXDOCK_PYTHON_TRIPLE` from `TARGET` for
 ///   `{{ env:OXDOCK_PYTHON_TRIPLE }}` templates (via
 ///   [`publish_python_triple`]).
@@ -99,6 +106,21 @@ pub fn prepare_python_container() -> io::Result<PathBuf> {
         fs::create_dir_all(&dest_dir)?;
         fs::write(&dest, &canonical)?;
     }
+    // The managed context holds exactly one file: stray
+    // entries would pollute the Docker context fingerprint.
+    if let Ok(entries) = fs::read_dir(&dest_dir) {
+        for entry in entries.flatten() {
+            if entry.file_name() != "Dockerfile" {
+                let path = entry.path();
+                if path.is_dir() {
+                    let _ = fs::remove_dir_all(&path);
+                } else {
+                    let _ = fs::remove_file(&path);
+                }
+            }
+        }
+    }
+    docker_embed::watch(&dest);
     docker_embed::watch(&dest_dir);
     let _ = publish_python_triple();
     Ok(dest_dir)
@@ -123,10 +145,18 @@ pub fn publish_python_triple() -> String {
     );
     let triple = match target.strip_suffix("-pc-windows-gnu") {
         Some(prefix) => format!("{prefix}-pc-windows-msvc"),
-        None => target,
+        None => target.clone(),
     };
+    // Fail in `build.rs`, not late inside the container
+    // `curl`, when no python-build-standalone asset exists
+    // for the (mapped) triple.
+    assert!(
+        SUPPORTED_PYTHON_TRIPLES.contains(&triple.as_str()),
+        "unsupported Python target triple `{triple}` (from TARGET `{target}`); \
+         supported triples: {}",
+        SUPPORTED_PYTHON_TRIPLES.join(", ")
+    );
     println!("cargo:rustc-env=OXDOCK_PYTHON_TRIPLE={triple}");
-    println!("cargo:rerun-if-env-changed=OXDOCK_PYTHON_TRIPLE");
     triple
 }
 
@@ -139,6 +169,25 @@ pub struct PythonInterpreter {
     /// The extracted install tree (`staging/tree`), for
     /// `PYTHONHOME` and script placement.
     root: PathBuf,
+}
+
+/// The not-yet-shown tail of a freshly read capture
+/// snapshot, advancing `shown` to the snapshot's end.
+/// `shown` offsets into the *previous* snapshot, whose
+/// lossy decoding can shift once a multi-byte character
+/// split across flushes resolves (replacement characters
+/// are 3 bytes each, the true encoding may be shorter):
+/// floor to a char boundary and realign on shrink instead
+/// of slicing at a stale offset (which can panic).
+fn fresh_tail<'a>(text: &'a str, shown: &mut usize) -> &'a str {
+    if text.len() <= *shown {
+        *shown = text.len();
+        return "";
+    }
+    let start = text.floor_char_boundary(*shown);
+    let tail = &text[start..];
+    *shown = text.len();
+    tail
 }
 
 impl PythonInterpreter {
@@ -207,12 +256,12 @@ impl PythonInterpreter {
         use std::io::Write as _;
         let mut shown = 0usize;
         loop {
-            if let Ok(text) = extraction.stderr_string()
-                && text.len() > shown
-            {
-                eprint!("{}", &text[shown..]);
-                let _ = std::io::stderr().flush();
-                shown = text.len();
+            if let Ok(text) = extraction.stderr_string() {
+                let tail = fresh_tail(&text, &mut shown);
+                if !tail.is_empty() {
+                    eprint!("{tail}");
+                    let _ = std::io::stderr().flush();
+                }
             }
             if extraction.try_wait().is_some() {
                 break;
@@ -220,10 +269,11 @@ impl PythonInterpreter {
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
         let mut output = extraction.wait();
-        if let Ok(text) = output.stderr_string()
-            && text.len() > shown
-        {
-            eprint!("{}", &text[shown..]);
+        if let Ok(text) = output.stderr_string() {
+            let tail = fresh_tail(&text, &mut shown);
+            if !tail.is_empty() {
+                eprint!("{tail}");
+            }
         }
         if output.exit_code != 0 {
             let code = output.exit_code;
@@ -453,6 +503,17 @@ mod tests {
             !shown.starts_with(r"\\?\"),
             "root path should be plain, got {shown}"
         );
+    }
+
+    #[test]
+    fn fresh_tail_survives_boundary_shifts() {
+        let mut shown = 0usize;
+        assert_eq!(fresh_tail("hello", &mut shown), "hello");
+        let mut shown = 2usize; // inside "é" (bytes 1..3)
+        assert_eq!(fresh_tail("aé b", &mut shown), "é b");
+        let mut shown = 10usize; // snapshot shrank
+        assert_eq!(fresh_tail("ab", &mut shown), "");
+        assert_eq!(fresh_tail("abcd", &mut shown), "cd");
     }
 
     #[test]

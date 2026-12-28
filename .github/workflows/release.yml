@@ -37,9 +37,14 @@ jobs:
   release:
     needs: prebuild-containers
     permissions: {contents: write}
-    # TODO: pin back to a tagged rust-oxdock release (and align the
-    # `oxdock` binary pins) once `feat/release-hooks` is merged and tagged.
-    uses: jzombie/rust-oxdock/.github/workflows/generic-release.yml@feat/release-hooks
+    # Pinned by commit SHA (the `feat/release-hooks` head):
+    # that branch's `pre_build_artifact` input is not in
+    # any tagged rust-oxdock release yet (the `@v0.60.0-alpha`
+    # binary pins predate it), so a tag pin would break the
+    # dispatch. Re-pin to the tag once rust-oxdock#467 lands
+    # and is tagged; crate publishing stays disabled in
+    # Cargo.toml until then.
+    uses: jzombie/rust-oxdock/.github/workflows/generic-release.yml@4dee33c477b3ed7666a3e2e4d5d3f5ca7483c8f9
     with:
       confirm_version: ${{ inputs.confirm_version }}
       dry_run: ${{ inputs.dry_run }}

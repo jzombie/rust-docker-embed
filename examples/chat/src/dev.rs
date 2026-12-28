@@ -1,15 +1,17 @@
 use std::path::Path;
 
-use docker_embed::endpoints::BoundEndpoints;
+use docker_embed::endpoints::{BoundEndpoints, ExposedEndpoint};
 use docker_embed_vite_dev_service::ViteDevServer;
 
 /// Bring the Dockerized Vite dev server up (debug builds only),
-/// handing it the runner's bound endpoints (the public port
-/// derives from them). It lives until the returned handle drops
-/// (which removes the container); Ctrl-C goes to the whole
-/// foreground process group, container included.
+/// handing it the runner's bound endpoints and the public
+/// `web` endpoint (the HMR public port derives from that
+/// endpoint specifically). It lives until the returned handle
+/// drops (which removes the container); Ctrl-C goes to the
+/// whole foreground process group, container included.
 pub(crate) fn start_dev_server(
     endpoints: &BoundEndpoints,
+    web: &ExposedEndpoint,
 ) -> Result<Option<ViteDevServer>, String> {
     if !cfg!(debug_assertions) {
         return Ok(None);
@@ -21,6 +23,7 @@ pub(crate) fn start_dev_server(
         manifest_dir,
         Path::new("embedded-app/frontend"),
         endpoints,
+        web,
     );
     // The contract and extras crates sit outside the Docker
     // context; the WASM stage reads the workspace root as the

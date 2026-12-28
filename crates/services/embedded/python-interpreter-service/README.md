@@ -105,8 +105,14 @@ embed_python! {
   20261215). Change the pair there and
   rebuild; keep it on a supported CPython from a current
   python-build-standalone release.
+- Pin the download with the optional `sha256` field: one
+  64-hex-digit string for single-triple builds, or a
+  per-triple map (`sha256: { "<triple>": "<hex>", ... }`)
+  when cross-compiling, since every triple's archive
+  hashes differently. The container verifies the
+  download against its triple's entry before unpacking.
 - Per-triple builds are staged under your crate's
-  `container-artifacts/python-<name>-<version>-<build>/<triple>/`,
+  `container-artifacts/python-<name>-<version>-<build>[-<packages-digest>]/<triple>/`,
   with `<name>` the lowercased asset name, so
   cross-compiling for Windows/macOS/Linux from one
   machine works and same-version declarations with
@@ -122,7 +128,7 @@ embed_python! {
   cache, by design.
 - Shipping a crate that declares a Python asset to crates.io
   needs its staged tree
-  (`container-artifacts/python-<name>-<version>-<build>/<triple>`,
+  (`container-artifacts/python-<name>-<version>-<build>[-<packages-digest>]/<triple>`,
   with `<name>` the lowercased asset name) force-included
   like other embeds (see the main README's publishing
   section); the tarball is too large for a plain git commit
