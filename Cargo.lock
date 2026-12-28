@@ -699,7 +699,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1502,7 +1502,7 @@ checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
 [[package]]
 name = "oxdock"
 version = "0.60.0-alpha"
-source = "git+https://github.com/jzombie/rust-oxdock?branch=467-release-add-cargo-publish-flags-and-group-cargogithub-config-in-workspacemetadatarelease#3b833f89dfbc54caa3601f3f3b03dc705f44ba91"
+source = "git+https://github.com/jzombie/rust-oxdock?branch=467-release-add-cargo-publish-flags-and-group-cargogithub-config-in-workspacemetadatarelease#8c7dd32386f94d3f0205abeace2ee439ac73af9b"
 dependencies = [
  "oxdock-build",
  "oxdock-core",
@@ -1515,7 +1515,7 @@ dependencies = [
 [[package]]
 name = "oxdock-binder"
 version = "0.60.0-alpha"
-source = "git+https://github.com/jzombie/rust-oxdock?branch=467-release-add-cargo-publish-flags-and-group-cargogithub-config-in-workspacemetadatarelease#3b833f89dfbc54caa3601f3f3b03dc705f44ba91"
+source = "git+https://github.com/jzombie/rust-oxdock?branch=467-release-add-cargo-publish-flags-and-group-cargogithub-config-in-workspacemetadatarelease#8c7dd32386f94d3f0205abeace2ee439ac73af9b"
 dependencies = [
  "oxdock-diagnostics",
  "oxdock-fs",
@@ -1526,7 +1526,7 @@ dependencies = [
 [[package]]
 name = "oxdock-build"
 version = "0.60.0-alpha"
-source = "git+https://github.com/jzombie/rust-oxdock?branch=467-release-add-cargo-publish-flags-and-group-cargogithub-config-in-workspacemetadatarelease#3b833f89dfbc54caa3601f3f3b03dc705f44ba91"
+source = "git+https://github.com/jzombie/rust-oxdock?branch=467-release-add-cargo-publish-flags-and-group-cargogithub-config-in-workspacemetadatarelease#8c7dd32386f94d3f0205abeace2ee439ac73af9b"
 dependencies = [
  "oxdock-core",
  "oxdock-diagnostics",
@@ -1543,7 +1543,7 @@ dependencies = [
 [[package]]
 name = "oxdock-core"
 version = "0.60.0-alpha"
-source = "git+https://github.com/jzombie/rust-oxdock?branch=467-release-add-cargo-publish-flags-and-group-cargogithub-config-in-workspacemetadatarelease#3b833f89dfbc54caa3601f3f3b03dc705f44ba91"
+source = "git+https://github.com/jzombie/rust-oxdock?branch=467-release-add-cargo-publish-flags-and-group-cargogithub-config-in-workspacemetadatarelease#8c7dd32386f94d3f0205abeace2ee439ac73af9b"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -1575,12 +1575,12 @@ dependencies = [
 [[package]]
 name = "oxdock-diagnostics"
 version = "0.60.0-alpha"
-source = "git+https://github.com/jzombie/rust-oxdock?branch=467-release-add-cargo-publish-flags-and-group-cargogithub-config-in-workspacemetadatarelease#3b833f89dfbc54caa3601f3f3b03dc705f44ba91"
+source = "git+https://github.com/jzombie/rust-oxdock?branch=467-release-add-cargo-publish-flags-and-group-cargogithub-config-in-workspacemetadatarelease#8c7dd32386f94d3f0205abeace2ee439ac73af9b"
 
 [[package]]
 name = "oxdock-embed"
 version = "0.60.0-alpha"
-source = "git+https://github.com/jzombie/rust-oxdock?branch=467-release-add-cargo-publish-flags-and-group-cargogithub-config-in-workspacemetadatarelease#3b833f89dfbc54caa3601f3f3b03dc705f44ba91"
+source = "git+https://github.com/jzombie/rust-oxdock?branch=467-release-add-cargo-publish-flags-and-group-cargogithub-config-in-workspacemetadatarelease#8c7dd32386f94d3f0205abeace2ee439ac73af9b"
 dependencies = [
  "oxdock-diagnostics",
  "oxdock-fs",
@@ -1593,7 +1593,7 @@ dependencies = [
 [[package]]
 name = "oxdock-exec"
 version = "0.60.0-alpha"
-source = "git+https://github.com/jzombie/rust-oxdock?branch=467-release-add-cargo-publish-flags-and-group-cargogithub-config-in-workspacemetadatarelease#3b833f89dfbc54caa3601f3f3b03dc705f44ba91"
+source = "git+https://github.com/jzombie/rust-oxdock?branch=467-release-add-cargo-publish-flags-and-group-cargogithub-config-in-workspacemetadatarelease#8c7dd32386f94d3f0205abeace2ee439ac73af9b"
 dependencies = [
  "base64 0.23.1",
  "lexopt",
@@ -1613,7 +1613,7 @@ dependencies = [
 [[package]]
 name = "oxdock-fs"
 version = "0.60.0-alpha"
-source = "git+https://github.com/jzombie/rust-oxdock?branch=467-release-add-cargo-publish-flags-and-group-cargogithub-config-in-workspacemetadatarelease#3b833f89dfbc54caa3601f3f3b03dc705f44ba91"
+source = "git+https://github.com/jzombie/rust-oxdock?branch=467-release-add-cargo-publish-flags-and-group-cargogithub-config-in-workspacemetadatarelease#8c7dd32386f94d3f0205abeace2ee439ac73af9b"
 dependencies = [
  "anyhow",
  "cache-manager",
@@ -1629,7 +1629,7 @@ dependencies = [
 [[package]]
 name = "oxdock-func-macro"
 version = "0.60.0-alpha"
-source = "git+https://github.com/jzombie/rust-oxdock?branch=467-release-add-cargo-publish-flags-and-group-cargogithub-config-in-workspacemetadatarelease#3b833f89dfbc54caa3601f3f3b03dc705f44ba91"
+source = "git+https://github.com/jzombie/rust-oxdock?branch=467-release-add-cargo-publish-flags-and-group-cargogithub-config-in-workspacemetadatarelease#8c7dd32386f94d3f0205abeace2ee439ac73af9b"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1640,7 +1640,7 @@ dependencies = [
 [[package]]
 name = "oxdock-macros"
 version = "0.60.0-alpha"
-source = "git+https://github.com/jzombie/rust-oxdock?branch=467-release-add-cargo-publish-flags-and-group-cargogithub-config-in-workspacemetadatarelease#3b833f89dfbc54caa3601f3f3b03dc705f44ba91"
+source = "git+https://github.com/jzombie/rust-oxdock?branch=467-release-add-cargo-publish-flags-and-group-cargogithub-config-in-workspacemetadatarelease#8c7dd32386f94d3f0205abeace2ee439ac73af9b"
 dependencies = [
  "oxdock-build",
  "oxdock-core",
@@ -1656,7 +1656,7 @@ dependencies = [
 [[package]]
 name = "oxdock-parser"
 version = "0.60.0-alpha"
-source = "git+https://github.com/jzombie/rust-oxdock?branch=467-release-add-cargo-publish-flags-and-group-cargogithub-config-in-workspacemetadatarelease#3b833f89dfbc54caa3601f3f3b03dc705f44ba91"
+source = "git+https://github.com/jzombie/rust-oxdock?branch=467-release-add-cargo-publish-flags-and-group-cargogithub-config-in-workspacemetadatarelease#8c7dd32386f94d3f0205abeace2ee439ac73af9b"
 dependencies = [
  "indoc",
  "line-ending",
@@ -1671,7 +1671,7 @@ dependencies = [
 [[package]]
 name = "oxdock-pipe"
 version = "0.60.0-alpha"
-source = "git+https://github.com/jzombie/rust-oxdock?branch=467-release-add-cargo-publish-flags-and-group-cargogithub-config-in-workspacemetadatarelease#3b833f89dfbc54caa3601f3f3b03dc705f44ba91"
+source = "git+https://github.com/jzombie/rust-oxdock?branch=467-release-add-cargo-publish-flags-and-group-cargogithub-config-in-workspacemetadatarelease#8c7dd32386f94d3f0205abeace2ee439ac73af9b"
 dependencies = [
  "oxdock-diagnostics",
  "oxdock-fs",
@@ -1680,7 +1680,7 @@ dependencies = [
 [[package]]
 name = "oxdock-process"
 version = "0.60.0-alpha"
-source = "git+https://github.com/jzombie/rust-oxdock?branch=467-release-add-cargo-publish-flags-and-group-cargogithub-config-in-workspacemetadatarelease#3b833f89dfbc54caa3601f3f3b03dc705f44ba91"
+source = "git+https://github.com/jzombie/rust-oxdock?branch=467-release-add-cargo-publish-flags-and-group-cargogithub-config-in-workspacemetadatarelease#8c7dd32386f94d3f0205abeace2ee439ac73af9b"
 dependencies = [
  "indoc",
  "libc",
@@ -1695,7 +1695,7 @@ dependencies = [
 [[package]]
 name = "oxdock-pty"
 version = "0.60.0-alpha"
-source = "git+https://github.com/jzombie/rust-oxdock?branch=467-release-add-cargo-publish-flags-and-group-cargogithub-config-in-workspacemetadatarelease#3b833f89dfbc54caa3601f3f3b03dc705f44ba91"
+source = "git+https://github.com/jzombie/rust-oxdock?branch=467-release-add-cargo-publish-flags-and-group-cargogithub-config-in-workspacemetadatarelease#8c7dd32386f94d3f0205abeace2ee439ac73af9b"
 dependencies = [
  "anyhow",
  "libc",
@@ -1708,12 +1708,12 @@ dependencies = [
 [[package]]
 name = "oxdock-sys-test-utils"
 version = "0.60.0-alpha"
-source = "git+https://github.com/jzombie/rust-oxdock?branch=467-release-add-cargo-publish-flags-and-group-cargogithub-config-in-workspacemetadatarelease#3b833f89dfbc54caa3601f3f3b03dc705f44ba91"
+source = "git+https://github.com/jzombie/rust-oxdock?branch=467-release-add-cargo-publish-flags-and-group-cargogithub-config-in-workspacemetadatarelease#8c7dd32386f94d3f0205abeace2ee439ac73af9b"
 
 [[package]]
 name = "oxdock-types"
 version = "0.60.0-alpha"
-source = "git+https://github.com/jzombie/rust-oxdock?branch=467-release-add-cargo-publish-flags-and-group-cargogithub-config-in-workspacemetadatarelease#3b833f89dfbc54caa3601f3f3b03dc705f44ba91"
+source = "git+https://github.com/jzombie/rust-oxdock?branch=467-release-add-cargo-publish-flags-and-group-cargogithub-config-in-workspacemetadatarelease#8c7dd32386f94d3f0205abeace2ee439ac73af9b"
 dependencies = [
  "oxdock-diagnostics",
  "oxdock-func-macro",
@@ -1723,7 +1723,7 @@ dependencies = [
 [[package]]
 name = "oxdock-utils"
 version = "0.60.0-alpha"
-source = "git+https://github.com/jzombie/rust-oxdock?branch=467-release-add-cargo-publish-flags-and-group-cargogithub-config-in-workspacemetadatarelease#3b833f89dfbc54caa3601f3f3b03dc705f44ba91"
+source = "git+https://github.com/jzombie/rust-oxdock?branch=467-release-add-cargo-publish-flags-and-group-cargogithub-config-in-workspacemetadatarelease#8c7dd32386f94d3f0205abeace2ee439ac73af9b"
 dependencies = [
  "anyhow",
  "flate2",
@@ -1865,7 +1865,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2063,7 +2063,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -2399,10 +2399,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "once_cell",
  "rustix",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

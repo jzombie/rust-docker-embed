@@ -57,7 +57,7 @@ docker-embed-python-interpreter-service-macros = { path = "crates/services/embed
 docker-embed-shared = { path = "crates/shared", version = "0.1.0-alpha" }
 docker-embed-tiny-http-service = { path = "crates/services/embedded/tiny-http-service", version = "0.1.0-alpha" }
 docker-embed-vite-dev-service = { path = "crates/services/dev/vite-dev-service", version = "0.1.0-alpha" }
-oxdock = { version = "0.60.0-alpha", git = "https://github.com/jzombie/rust-oxdock", branch = "467-release-add-cargo-publish-flags-and-group-cargogithub-config-in-workspacemetadatarelease", default-features = false }
+oxdock = { version = "0.60.0-alpha", default-features = false }
 proc-macro2 = "1"
 quote = "1"
 serde_json = "1"
@@ -113,3 +113,10 @@ oxdock.workspace = true
 
 [dev-dependencies]
 docker-embed-extras = { workspace = true, features = ["test-util", "cli"] }
+
+[patch.crates-io]
+# Temporary until oxdock 0.60.0-alpha is published: workspace
+# builds resolve oxdock from the upstream release branch
+# (its `NORMALIZE_DIR` builtin backs `.oxdock/lib/`).
+# Remove this patch when the crates.io version above is live.
+oxdock = { git = "https://github.com/jzombie/rust-oxdock", branch = "467-release-add-cargo-publish-flags-and-group-cargogithub-config-in-workspacemetadatarelease" }

@@ -107,8 +107,10 @@ LET $python_version: STRING = ""
 LET $python_build: STRING = ""
 # Scope extraction strictly to the `embed_python!` block
 # (the import and later test-module mentions must not
-# win, and the first match of each field inside the block
-# stands); stop once both fields are read.
+# win). Scan to the block's closing brace: stopping as
+# soon as both fields are read would hide a duplicate
+# field later in the block (`version:` precedes `build:`),
+# so duplicates anywhere in the block fail below.
 LET $in_embed: BOOL = false
 FOR $line: STRING IN $python_lines {
   LET $trimmed_line: STRING = TEXT_TRIM($line)
@@ -116,21 +118,24 @@ FOR $line: STRING IN $python_lines {
     $in_embed = true
   }
   IF $in_embed {
-    IF $python_version == "" && TEXT_MATCH($line, "version: \"") {
+    IF TEXT_MATCH($line, "version: \"") {
+      IF $python_version != "" {
+        FAIL "pre-render hook: duplicate version field in embed_python! block in examples/python src/main.rs"
+      }
       LET $vparts: LIST<STRING> = TEXT_SPLIT($line, "version: \"")
       LET $vcsv: LIST<STRING> = TEXT_SPLIT($vparts.1, "\"")
       $python_version = $vcsv.0
     }
-    IF $python_build == "" && TEXT_MATCH($line, "build: \"") {
+    IF TEXT_MATCH($line, "build: \"") {
+      IF $python_build != "" {
+        FAIL "pre-render hook: duplicate build field in embed_python! block in examples/python src/main.rs"
+      }
       LET $bparts: LIST<STRING> = TEXT_SPLIT($line, "build: \"")
       LET $bcsv: LIST<STRING> = TEXT_SPLIT($bparts.1, "\"")
       $python_build = $bcsv.0
     }
-    IF $python_version != "" && $python_build != "" {
-      BREAK
-    }
     IF $trimmed_line == "}" {
-      $in_embed = false
+      BREAK
     }
   }
 }
@@ -145,9 +150,21 @@ LET $python_app_src: STRING = READ "examples/python/embedded-app/app.py"
 LET $python_app_lines: LIST<STRING> = TEXT_SPLIT($python_app_src, "\n")
 LET $python_example_port: STRING = ""
 FOR $pline: STRING IN $python_app_lines {
-  IF TEXT_MATCH($pline, "PORT =") {
+  # Untrimmed match: only a column-0 assignment is
+  # top-level; an indented `PORT =` inside a function or
+  # block is a local and must not count (or collide).
+  IF TEXT_STARTS_WITH($pline, "PORT =") {
+    IF $python_example_port != "" {
+      FAIL "pre-render hook: duplicate top-level PORT assignment in examples/python embedded-app/app.py"
+    }
     LET $port_parts: LIST<STRING> = TEXT_SPLIT($pline, "=")
     LET $port_fields: LIST<STRING> = TEXT_FIELDS($port_parts.1)
+    IF LEN($port_fields) == 0 {
+      FAIL "pre-render hook: top-level PORT in examples/python embedded-app/app.py is not a plain integer"
+    }
+    IF !TEXT_MATCH($port_fields.0, "^[0-9]+$") {
+      FAIL "pre-render hook: top-level PORT in examples/python embedded-app/app.py is not a plain integer"
+    }
     $python_example_port = $port_fields.0
   }
 }
@@ -159,9 +176,19 @@ LET $vite_src: STRING = READ "crates/services/dev/vite-dev-service/src/constants
 LET $vite_lines: LIST<STRING> = TEXT_SPLIT($vite_src, "\n")
 LET $vite_dev_port: STRING = ""
 FOR $vline: STRING IN $vite_lines {
-  IF TEXT_MATCH($vline, "pub const DEFAULT_DEV_PORT") {
-    LET $parts: LIST<STRING> = TEXT_SPLIT($vline, "=")
+  LET $vtrim: STRING = TEXT_TRIM($vline)
+  IF TEXT_STARTS_WITH($vtrim, "pub const DEFAULT_DEV_PORT") {
+    IF $vite_dev_port != "" {
+      FAIL "pre-render hook: duplicate DEFAULT_DEV_PORT declaration in vite-dev-service constants"
+    }
+    LET $parts: LIST<STRING> = TEXT_SPLIT($vtrim, "=")
     LET $fields: LIST<STRING> = TEXT_FIELDS($parts.1)
+    IF LEN($fields) == 0 {
+      FAIL "pre-render hook: DEFAULT_DEV_PORT in vite-dev-service constants is not a plain integer literal"
+    }
+    IF !TEXT_MATCH($fields.0, "^[0-9]+;$") {
+      FAIL "pre-render hook: DEFAULT_DEV_PORT in vite-dev-service constants is not a plain integer literal"
+    }
     LET $semi: LIST<STRING> = TEXT_SPLIT($fields.0, ";")
     $vite_dev_port = $semi.0
   }

@@ -76,6 +76,11 @@ fn value_has_workspace_ref(value: &Value) -> bool {
 ///   `[workspace.package]` value (`version` from this crate).
 /// - The `docker-embed` dependencies become a path dependency
 ///   on the workspace root.
+/// - The root `[patch]` table (when present) is copied over:
+///   the standalone copy is its own workspace root, and Cargo
+///   ignores patches in non-root manifests, so without the
+///   copy an unpublished version pinned only by the root
+///   `[patch.crates-io]` (e.g. `oxdock`) cannot resolve.
 /// - An empty `[workspace]` table makes the copy its own root.
 fn standalone_manifest(staged: &str, root_manifest: &str, root: &Path) -> String {
     let root_doc: DocumentMut = root_manifest.parse().expect("root manifest parses");
@@ -139,6 +144,9 @@ fn standalone_manifest(staged: &str, root_manifest: &str, root: &Path) -> String
         }
     }
 
+    if let Some(patch) = root_doc.get("patch").cloned() {
+        doc["patch"] = patch;
+    }
     doc["workspace"] = Item::Table(Table::new());
     let manifest = doc.to_string();
     assert!(

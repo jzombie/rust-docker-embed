@@ -98,24 +98,78 @@ FOR $manifest: STRING IN $manifests {
     LET $text: STRING = READ $src;
     # Per-file flags, merged only when this file invokes an
     # embed: an unrelated env-template string in a file with
-    # no invocation must not force per-target legs. Matching
-    # is containment-based, not line-leading, so invocations
-    # behind attributes or other prefixes are still found;
-    # comment lines are skipped above, which keeps doc
-    # mentions from matching.
+    # no invocation must not force per-target legs. Markers
+    # must start at a word boundary, so longer identifiers
+    # cannot match, and only code counts: each line is
+    # reduced to its comment-free spans before matching.
+    #
+    # Reduction is a segment state machine over the line's
+    # `/*` pieces and their `*/` subpieces, with block depth
+    # carried across lines (Rust block comments nest, so
+    # depth is a counter, not a flag):
+    # - a subpiece at depth 0 is code and joins the scan;
+    # - `*/` lowers depth (floored at 0), `/*` raises it,
+    #   wherever on the line they fall, so code after `*/`
+    #   on the same line is scanned instead of dropped;
+    # - `//` in code ends the line: only the text before it
+    #   scans, and nothing after it (block openers included)
+    #   takes effect. Inside a block comment `//` is inert.
+    # - slash-slash-star is a line comment, not a block
+    #   opener: the block-open split cuts it into a code
+    #   piece ending in `/` plus the remainder, so a
+    #   trailing `/` at depth 0 drops and ends the line
+    #   instead of raising depth. (Never spell the opener
+    #   literally in these comments: the lexer does not
+    #   nest block comments inside line comments.)
+    # Delimiters inside string literals still delimit: this
+    # is a scanner, not a lexer, and the invocations it hunts
+    # stand on their own lines in practice.
     LET $file_has_invoke: BOOL = false;
     LET $file_has_env: BOOL = false;
+    LET $block_depth: INT = 0;
     FOR $line: STRING IN TEXT_SPLIT($text, "\n") {
-      LET $trimmed: STRING = TEXT_TRIM($line);
-      IF TEXT_STARTS_WITH($trimmed, "//") { CONTINUE; }
-      IF TEXT_STARTS_WITH($trimmed, "/*") { CONTINUE; }
-      IF TEXT_STARTS_WITH($trimmed, "*") { CONTINUE; }
-      IF CONTAINS($trimmed, "docker_embed!") { $file_has_invoke = true; }
-      IF CONTAINS($trimmed, "embed_python!") {
+      LET $scan_parts: LIST<STRING> = [];
+      LET $stop_line: BOOL = false;
+      LET $pieces: LIST<STRING> = TEXT_SPLIT($line, "/*");
+      LET $piece_index: INT = 0;
+      FOR $piece: STRING IN $pieces {
+        IF $stop_line { BREAK; }
+        LET $subpieces: LIST<STRING> = TEXT_SPLIT($piece, "*/");
+        LET $sub_index: INT = 0;
+        FOR $sub: STRING IN $subpieces {
+          IF $stop_line { BREAK; }
+          IF $block_depth == 0 {
+            LET $code_pieces: LIST<STRING> = TEXT_SPLIT($sub, "//");
+            LET $code_fragment: STRING = $code_pieces.0;
+            # Trailing `/` on the last subpiece of a non-final
+            # piece: the block-open split consumed the second
+            # `/` of a line comment (slash-slash-star), so the
+            # line ends here. Strip the half-delimiter and stop
+            # instead of letting the caller raise block depth.
+            IF $piece_index < LEN($pieces) - 1 && $sub_index == LEN($subpieces) - 1 && LEN($code_pieces) == 1 && TEXT_MATCH($code_fragment, "/$") {
+              $code_fragment = TEXT_REPLACE_REGEX($code_fragment, "/$", "");
+              $stop_line = true;
+            }
+            LIST_APPEND $scan_parts $code_fragment;
+            IF LEN($code_pieces) > 1 { $stop_line = true; }
+          }
+          IF $sub_index < LEN($subpieces) - 1 {
+            IF $block_depth > 0 { $block_depth = $block_depth - 1; }
+          }
+          $sub_index = $sub_index + 1;
+        }
+        IF !$stop_line && $piece_index < LEN($pieces) - 1 {
+          $block_depth = $block_depth + 1;
+        }
+        $piece_index = $piece_index + 1;
+      }
+      LET $scan: STRING = TEXT_JOIN($scan_parts, " ");
+      IF TEXT_MATCH($scan, "(^|[^A-Za-z0-9_])docker_embed!") { $file_has_invoke = true; }
+      IF TEXT_MATCH($scan, "(^|[^A-Za-z0-9_])embed_python!") {
         $file_has_invoke = true;
         $file_has_env = true;
       }
-      IF CONTAINS($trimmed, "{{ env:") || CONTAINS($trimmed, "{{env:") { $file_has_env = true; }
+      IF CONTAINS($scan, "{{ env:") || CONTAINS($scan, "{{env:") { $file_has_env = true; }
     }
     IF $file_has_invoke {
       $has_invoke = true;
