@@ -266,10 +266,13 @@ fn expand_inner(input: &MacroInput) -> syn::Result<TokenStream2> {
             script: #script
         }
         impl ::docker_embed::EmbeddedAssets for #name {
-            fn embedded_get(
+            fn embedded_file(
                 path: &str,
-            ) -> Option<::std::borrow::Cow<'static, [u8]>> {
-                Self::get(path).map(|file| file.data)
+            ) -> Option<::docker_embed::EmbeddedAsset> {
+                Self::get(path).map(|file| ::docker_embed::EmbeddedAsset {
+                    data: file.data,
+                    sha256: file.metadata.sha256_hash(),
+                })
             }
         }
         #tracked

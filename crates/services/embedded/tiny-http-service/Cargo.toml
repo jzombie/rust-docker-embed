@@ -12,5 +12,6 @@ categories = ["web-programming", "network-programming"]
 proxy = ["docker-embed-extras/proxy"]
 
 [dependencies]
+docker-embed.workspace = true
 docker-embed-extras = { workspace = true, features = ["tiny-http"] }
 

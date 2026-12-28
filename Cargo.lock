@@ -592,6 +592,7 @@ version = "0.1.0-alpha"
 name = "docker-embed-tiny-http-service"
 version = "0.1.0-alpha"
 dependencies = [
+ "docker-embed",
  "docker-embed-extras",
 ]
 

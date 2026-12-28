@@ -14,14 +14,14 @@
 //!
 //! ```rust,ignore
 //! docker_embed::docker_embed! { name: Assets, context: "container" }
-//! docker_embed_tiny_http_service::register_assets!(Assets);
 //!
 //! fn main() {
 //!     docker_embed_tiny_http_service::serve::<Assets>("127.0.0.1", 3000, "dist").unwrap();
 //! }
 //! ```
 
-use std::{borrow::Cow, io};
+use docker_embed::EmbeddedAssets;
+use std::io;
 
 use docker_embed_extras::axum;
 use docker_embed_extras::axum::{
@@ -33,22 +33,15 @@ use docker_embed_extras::axum::{
 };
 use docker_embed_extras::{mime_guess, percent_encoding, tokio};
 
-/// One embedded file, detached from the generated accessor type.
-pub struct Asset {
-    /// File bytes (borrowed from the binary's static tables).
-    pub data: Cow<'static, [u8]>,
-    /// SHA-256 stamped by OxDock at compile time; surfaced here as
-    /// the response `ETag`.
-    pub sha256: [u8; 32],
-}
-
-/// The surface this service needs from a `docker_embed!`-generated
-/// accessor struct. Keys are always full staged keys, including the
-/// serve prefix (e.g. `"dist/index.html"`).
-pub trait EmbeddedAssets {
-    /// Look up one asset by full staged key; `None` on a miss.
-    fn get(key: &str) -> Option<Asset>;
-}
+/// One embedded file, detached from the generated accessor
+/// type: the facade's [`docker_embed::EmbeddedAsset`], whose
+/// SHA-256 surfaces here as the response `ETag`. The asset
+/// surface itself is the facade's
+/// [`docker_embed::EmbeddedAssets`] trait, implemented by
+/// every `docker_embed!`-generated type; keys are always
+/// full staged keys, including the serve prefix (e.g.
+/// `"dist/index.html"`).
+pub use docker_embed::EmbeddedAsset as Asset;
 
 /// Reverse-proxy fallback (feature `proxy`): forwards HTTP and
 /// WebSocket traffic to an upstream server, for debug builds that
@@ -59,38 +52,6 @@ pub mod proxy;
 
 #[cfg(feature = "proxy")]
 pub use proxy::proxy_router;
-
-/// Register a `docker_embed!`-generated accessor type as an
-/// [`EmbeddedAssets`] source for [`serve`]. This macro does exactly
-/// one repetitive thing: adapt OxDock's generated `EmbeddedFile`
-/// to this crate's [`Asset`] shape, and expands to precisely:
-///
-/// ```rust,ignore
-/// impl EmbeddedAssets for Assets {
-///     fn get(key: &str) -> Option<Asset> {
-///         Assets::get(key).map(|f| Asset {
-///             data: f.data,
-///             sha256: f.metadata.sha256_hash(),
-///         })
-///     }
-/// }
-/// ```
-///
-/// Write that by hand instead if you prefer zero macro magic; the
-/// macro exists only to save repeating it in every binary.
-#[macro_export]
-macro_rules! register_assets {
-    ($t:ty) => {
-        impl $crate::EmbeddedAssets for $t {
-            fn get(key: &str) -> Option<$crate::Asset> {
-                <$t>::get(key).map(|f| $crate::Asset {
-                    data: f.data,
-                    sha256: f.metadata.sha256_hash(),
-                })
-            }
-        }
-    };
-}
 
 /// Build the asset-serving router for `A` under `prefix` (e.g.
 /// `"dist"`), without binding or blocking. [`serve`] is exactly
@@ -172,11 +133,15 @@ async fn handle<A: EmbeddedAssets>(
         format!("{prefix}/{trimmed}")
     };
     let extensionless = !key.rsplit('/').next().unwrap_or("").contains('.');
-    let Some((served_key, asset)) = A::get(&key).map(|a| (key.clone(), a)).or_else(|| {
-        A::get(&index)
-            .map(|a| (index.clone(), a))
-            .filter(|_| extensionless)
-    }) else {
+    let Some((served_key, asset)) =
+        A::embedded_file(&key)
+            .map(|a| (key.clone(), a))
+            .or_else(|| {
+                A::embedded_file(&index)
+                    .map(|a| (index.clone(), a))
+                    .filter(|_| extensionless)
+            })
+    else {
         return (StatusCode::NOT_FOUND, "not found\n").into_response();
     };
 
@@ -226,7 +191,7 @@ mod tests {
     struct Fake;
 
     impl EmbeddedAssets for Fake {
-        fn get(key: &str) -> Option<Asset> {
+        fn embedded_file(key: &str) -> Option<Asset> {
             let data: &'static [u8] = match key {
                 "dist/index.html" => b"<div id=\"root\">",
                 "dist/assets/app-abc123.js" => b"console.log(1)",
