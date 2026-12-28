@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 520" width="720" height="520" role="img">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#7C8DA6"/>
+    </marker>
+  </defs>
+  <rect x="20" y="20" width="330" height="480" rx="12" fill="none" stroke="#7C8DA6" stroke-width="1.5" stroke-dasharray="6 5" opacity="0.7"/>
+  <text x="185" y="48" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="700" fill="#9AA3AD">BUILD TIME — cargo build</text>
+  <rect x="40" y="64" width="290" height="84" rx="12" fill="#7C8DA6" fill-opacity="0.08" stroke="#7C8DA6" stroke-width="1.5"/>
+  <text x="185" y="90" text-anchor="middle" font-family="sans-serif" font-size="17" font-weight="700" fill="#9AA3AD">Your crate</text>
+  <text x="185" y="114" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#8a8a8a">embedded-app/ Dockerfile + assets</text>
+  <text x="185" y="134" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#8a8a8a">docker_embed! macro</text>
+  <line x1="185" y1="150" x2="185" y2="174" stroke="#7C8DA6" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="197" y="166" font-family="sans-serif" font-size="12" fill="#8a8a8a">macro expansion</text>
+  <rect x="40" y="178" width="290" height="84" rx="12" fill="#2496ED" fill-opacity="0.08" stroke="#2496ED" stroke-width="1.5"/>
+  <text x="185" y="204" text-anchor="middle" font-family="sans-serif" font-size="17" font-weight="700" fill="#9AA3AD">Docker build</text>
+  <text x="185" y="228" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#8a8a8a">stages run in Docker</text>
+  <text x="185" y="248" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#8a8a8a">(build time only)</text>
+  <line x1="185" y1="264" x2="185" y2="288" stroke="#7C8DA6" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="40" y="292" width="290" height="84" rx="12" fill="#E57324" fill-opacity="0.08" stroke="#E57324" stroke-width="1.5"/>
+  <text x="185" y="318" text-anchor="middle" font-family="sans-serif" font-size="17" font-weight="700" fill="#9AA3AD">Artifacts</text>
+  <text x="185" y="342" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#8a8a8a">dist/ · assets · python.tar.gz</text>
+  <text x="185" y="362" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#8a8a8a">fingerprinted staging</text>
+  <line x1="185" y1="378" x2="185" y2="402" stroke="#7C8DA6" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="197" y="396" font-family="sans-serif" font-size="12" fill="#8a8a8a">embed</text>
+  <rect x="40" y="406" width="290" height="84" rx="12" fill="#7C8DA6" fill-opacity="0.14" stroke="#7C8DA6" stroke-width="1.5"/>
+  <text x="185" y="432" text-anchor="middle" font-family="sans-serif" font-size="17" font-weight="700" fill="#9AA3AD">Rust executable</text>
+  <text x="185" y="456" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#8a8a8a">bytes embedded via</text>
+  <text x="185" y="476" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#8a8a8a">EmbeddedAssets</text>
+  <polyline points="332,448 360,448 360,122 388,122" fill="none" stroke="#7C8DA6" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="370" y="20" width="330" height="480" rx="12" fill="none" stroke="#7C8DA6" stroke-width="1.5" stroke-dasharray="6 5" opacity="0.7"/>
+  <text x="535" y="48" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="700" fill="#9AA3AD">RUNTIME — no Docker required</text>
+  <rect x="390" y="64" width="290" height="116" rx="12" fill="#7C8DA6" fill-opacity="0.08" stroke="#7C8DA6" stroke-width="1.5"/>
+  <text x="535" y="96" text-anchor="middle" font-family="sans-serif" font-size="17" font-weight="700" fill="#9AA3AD">Optional service crates</text>
+  <text x="535" y="120" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#8a8a8a">serving · proxying · RPC · Python</text>
+  <text x="535" y="140" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#8a8a8a">tiny-http · vite-dev · chat</text>
+  <text x="535" y="160" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#8a8a8a">dev: cargo run + React HMR</text>
+  <line x1="535" y1="182" x2="535" y2="206" stroke="#7C8DA6" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="390" y="210" width="290" height="84" rx="12" fill="#7C8DA6" fill-opacity="0.14" stroke="#7C8DA6" stroke-width="1.5"/>
+  <text x="535" y="236" text-anchor="middle" font-family="sans-serif" font-size="17" font-weight="700" fill="#9AA3AD">End user</text>
+  <text x="535" y="260" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#8a8a8a">browser / app — no Docker,</text>
+  <text x="535" y="280" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#8a8a8a">Node.js, or Python installs</text>
+  <text x="535" y="372" text-anchor="middle" font-family="sans-serif" font-size="20" font-weight="600" fill="#9AA3AD">One binary carries</text>
+  <text x="535" y="397" text-anchor="middle" font-family="sans-serif" font-size="20" font-weight="600" fill="#9AA3AD">everything it needs</text>
+  <text x="535" y="422" text-anchor="middle" font-family="sans-serif" font-size="20" font-weight="600" fill="#9AA3AD">at runtime.</text>
+</svg>

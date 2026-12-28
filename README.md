@@ -22,6 +22,10 @@ proxying, RPC, and embedded Python.
    builds can skip Docker too if you ship
    `container-artifacts/` (see [Publishing](docs/publishing.md)).
 
+<div align="center">
+  <img src="assets/how-it-works.svg" alt="Architecture: your crate's Dockerfile builds in Docker during cargo build, artifacts are embedded into a single Rust executable, and optional service crates serve them at runtime with no Docker required" width="760">
+</div>
+
 > [!WARNING]
 > **Early alpha:** This project is under active development, and
 > documentation may be incomplete or incorrect. It is being published
