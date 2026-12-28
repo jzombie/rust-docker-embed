@@ -12,7 +12,7 @@
 # nothing else, WASM blob included) into the `.docker-embed/dist`
 # directory on the host, keyed `dist/...` in the binary. No
 # `docker run`, no `docker cp`, no container left behind. The build
-# context is this `container/` directory (frontend, the WASM
+# context is this `embedded-app/` directory (frontend, the WASM
 # client crate, + this file). The contract crate and the extras
 # crate sit outside it and reach the WASM stage as the additional
 # build context `rust` (the workspace root, `COPY --from=rust`
@@ -44,7 +44,7 @@ COPY --from=rust crates/macros ./crates/macros
 COPY --from=rust crates/shared ./crates/shared
 COPY --from=rust crates/extras ./crates/extras
 COPY --from=rust examples/chat/chat-service-definition ./examples/chat/chat-service-definition
-COPY --from=rust examples/chat/container/wasm-client ./examples/chat/container/wasm-client
+COPY --from=rust examples/chat/embedded-app/wasm-client ./examples/chat/embedded-app/wasm-client
 
 # Trim the copied workspace manifest in-image to the crates
 # present (values still come from the real root manifest), and drop

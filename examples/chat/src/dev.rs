@@ -19,7 +19,7 @@ pub(crate) fn start_dev_server(
     let mut config = docker_embed_vite_dev_service::ViteDevConfig::new(
         env!("CARGO_PKG_NAME"),
         manifest_dir,
-        Path::new("container/frontend"),
+        Path::new("embedded-app/frontend"),
         endpoints,
     );
     // The contract and extras crates sit outside the Docker

@@ -21,7 +21,7 @@ members = [
     "crates/shared",
     "examples/chat",
     "examples/chat/chat-service-definition",
-    "examples/chat/container/wasm-client",
+    "examples/chat/embedded-app/wasm-client",
     "examples/minimal",
     "examples/python",
     "examples/vite-react",

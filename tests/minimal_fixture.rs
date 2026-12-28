@@ -231,7 +231,7 @@ fn minimal_fixture_rebuilds_when_context_file_changes() {
 
     // Edit inside the staged context: fingerprint must rebuild
     // instead of serving the stale embedded copy.
-    let hello_path = staged.join("container/hello.txt");
+    let hello_path = staged.join("embedded-app/hello.txt");
     fs::write(&hello_path, "hello from docker ROUND TWO\n").expect("rewrite hello.txt");
     let second = run_fixture(&staged, &target_dir);
     assert!(

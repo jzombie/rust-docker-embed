@@ -121,7 +121,7 @@ IF $python_build == "" {
   FAIL "pre-render hook: build field not found in examples/python src/main.rs"
 }
 
-LET $python_app_src: STRING = READ "examples/python/container/app.py"
+LET $python_app_src: STRING = READ "examples/python/embedded-app/app.py"
 LET $python_app_lines: LIST<STRING> = TEXT_SPLIT($python_app_src, "\n")
 LET $python_example_port: STRING = ""
 FOR $pline: STRING IN $python_app_lines {

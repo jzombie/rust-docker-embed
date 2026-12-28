@@ -13,7 +13,7 @@
 //!   `no-cache` otherwise, and `Content-Type` from `mime_guess`.
 //!
 //! ```rust,ignore
-//! docker_embed::docker_embed! { name: Assets, context: "container" }
+//! docker_embed::docker_embed! { name: Assets, context: "embedded-app" }
 //!
 //! fn main() {
 //!     docker_embed_tiny_http_service::serve::<Assets>("127.0.0.1", 3000, "dist").unwrap();

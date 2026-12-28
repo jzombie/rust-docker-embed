@@ -18,7 +18,7 @@ Open http://127.0.0.1:3000 either way.
 
 - **Debug** (`cargo run`): nothing is embedded. Your binary
   builds and starts the Vite dev server directly in a Docker
-  container (your `container/` sources mounted in, so edits
+  container (your `embedded-app/` sources mounted in, so edits
   reload in the browser instantly, hot-reload included), then
   proxies to it on port 3000. Ctrl-C stops everything.
 - **Release** (`cargo run --release`): Docker builds the app at
@@ -28,14 +28,14 @@ Open http://127.0.0.1:3000 either way.
 
 First builds need Docker running and network access (base image
 plus `npm ci`); later builds reuse caches, and rebuilds only
-re-run when files under `container/` changed.
+re-run when files under `embedded-app/` changed.
 
 ## Layout
 
 ```
-container/        the app: Dockerfile, Vite/React sources, public/
+embedded-app/        the app: Dockerfile, Vite/React sources, public/
 src/main.rs       embeds the app (release) / proxies to the dev server (debug)
-build.rs          watches container/ so edits trigger rebuilds
+build.rs          watches embedded-app/ so edits trigger rebuilds
 ```
 
 The serving and dev-container pieces are shared crates, so this
