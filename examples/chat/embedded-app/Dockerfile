@@ -54,8 +54,8 @@ COPY --from=rust examples/chat/embedded-app/wasm-client ./examples/chat/embedded
 # TODO: make this trim easier: replace the sed block replacements
 # with a manifest-aware step, or a copy layout that needs no trim.
 RUN sed -i \
-      -e '/^members = \[/,/^\]/{ /^members = \[/s/.*/members = [".", "crates\/macros", "crates\/shared", "crates\/extras", "examples\/chat\/chat-service-definition", "examples\/chat\/container\/wasm-client"]/; /^members = \[/!d; }' \
-      -e '/^default-members = \[/,/^\]/{ /^default-members = \[/s/.*/default-members = ["crates\/extras", "examples\/chat\/chat-service-definition", "examples\/chat\/container\/wasm-client"]/; /^default-members = \[/!d; }' \
+      -e '/^members = \[/,/^\]/{ /^members = \[/s/.*/members = [".", "crates\/macros", "crates\/shared", "crates\/extras", "examples\/chat\/chat-service-definition", "examples\/chat\/embedded-app\/wasm-client"]/; /^members = \[/!d; }' \
+      -e '/^default-members = \[/,/^\]/{ /^default-members = \[/s/.*/default-members = ["crates\/extras", "examples\/chat\/chat-service-definition", "examples\/chat\/embedded-app\/wasm-client"]/; /^default-members = \[/!d; }' \
       -e '/^\[patch\.crates-io\]/,/^\[/{ /oxdock/d; }' \
       Cargo.toml \
  && cargo build --release --target wasm32-unknown-unknown -p docker-embed-chat-example-wasm-client \
