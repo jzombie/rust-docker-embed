@@ -20,6 +20,7 @@ Good: **Shutdown cannot hang** when the wake-up connection fails.
 ## Structure over paragraphs
 
 - Headings, field lists, numbered steps: not wrapped prose.
+- Markdown (`CHANGELOG.md`, docs): one line per bullet or paragraph. Do not hard-wrap at 80 chars; let the renderer wrap.
 - Comments: headed fields (`Version:` / `Packages:` / `Slot:`) or
   numbered steps, never a paragraph retelling the code.
 
