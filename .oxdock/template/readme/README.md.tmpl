@@ -1,7 +1,7 @@
 # Rust Docker Embed
 
 <div align="center">
-  <img src="assets/tech-stack.svg" alt="Docker, Rust, React, Vite, and Python logos" width="560">
+  <img src="assets/tech-stack.svg" alt="Rust, Docker, React, Vite, and Python logos" width="560">
 </div>
 
 **Docker in development, one binary without Docker at runtime.**
