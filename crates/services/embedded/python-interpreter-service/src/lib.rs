@@ -41,8 +41,10 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use docker_embed_extras::oxdock::{
-    ExecOutput, GuardedPath, GuardedTempDir, SpawnedExec, command_path, oxdock_spawn,
+    ExecOutput, GuardedPath, GuardedTempDir, command_path, oxdock_spawn,
 };
+
+pub use docker_embed_extras::oxdock::SpawnedExec;
 
 pub use docker_embed_python_interpreter_service_macros::embed_python;
 

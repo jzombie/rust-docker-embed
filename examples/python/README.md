@@ -8,7 +8,7 @@
 >
 > Part of the [docker-embed](https://github.com/jzombie/rust-docker-embed) workspace.
 
-A small stdlib HTTP app (`container/app.py`) run by a CPython
+A small HTTP app (`container/app.py`) run by a CPython
 interpreter embedded in the binary via this example's own
 `Py313` declaration and extracted and spawned by
 `docker-embed-python-interpreter-service`. The `Py313`
@@ -27,7 +27,7 @@ Windows hosts alike.
 ```sh
 cargo run -p docker-embed-python-example
 curl http://127.0.0.1:5000/
-# {"service": "embedded-python", "message": "hello from the embedded Python app"}
+# {"service":"embedded-python","message":"hello from the embedded Python app"}
 ```
 
 The first build needs Docker (`container-python/` downloads
@@ -69,8 +69,11 @@ release.
   Apps needing packages (for example Flask) add them to
   the `Py313` declaration's `packages` list (standard
   requirement strings, resolved per triple at build
-  time; the example pins `orjson` and `msgpack`
-  to prove wheel bundling in its test). Deeper
+  time). The example pins `orjson` and `msgpack` and
+  its app actually uses them: orjson serializes every
+  response, msgpack decodes the `/msgpack` POST body,
+  and the tests prove both run inside the app over
+  HTTP. Deeper
   customization checks in its own parameterized
   container directory and, from
   `build.rs`, watches it with `docker_embed::watch` and
