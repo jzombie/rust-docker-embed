@@ -1,5 +1,5 @@
 use clap::Parser;
-use docker_embed::endpoints::ExposedEndpoint;
+use docker_embed::endpoints::{ExposedEndpoint, browser_url};
 use docker_embed_extras::axum::{Router, routing::get};
 use docker_embed_extras::clap;
 use docker_embed_extras::open;
@@ -46,7 +46,10 @@ pub fn run() -> std::process::ExitCode {
             "dev",
         ));
     }
-    let bound = match opts.endpoints.bind_exposed(&exposed, Some(default_listen)) {
+    let bound = match opts
+        .endpoints
+        .bind_exposed_with_default_for(&exposed, &web, default_listen)
+    {
         Ok(bound) => bound,
         Err(err) => {
             eprintln!("error: failed to bind endpoint mapping: {err}");
@@ -72,7 +75,7 @@ pub fn run() -> std::process::ExitCode {
     // advertise the URL. It lives until `run` returns (its Drop
     // removes the container); Ctrl-C goes to the whole foreground
     // process group, container included.
-    let _dev_server = match dev::start_dev_server(&bound) {
+    let _dev_server = match dev::start_dev_server(&bound, &web) {
         Ok(server) => server,
         Err(message) => {
             eprintln!("error: {message}");
@@ -83,7 +86,9 @@ pub fn run() -> std::process::ExitCode {
     let dev_port = _dev_server
         .as_ref()
         .map_or(0, docker_embed_vite_dev_service::ViteDevServer::dev_port);
-    let url = format!("http://{addr}");
+    // Wildcard binds (0.0.0.0/[::]) are not routable in a
+    // browser; normalize to loopback for display/opening.
+    let url = browser_url(addr);
     if DEV {
         println!(
             "Dev mode: proxying {url} to the Vite dev server at \

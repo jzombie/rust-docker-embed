@@ -5,7 +5,7 @@ version.workspace = true
 edition.workspace = true
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/jzombie/rust-docker-embed"
-description = "Embed what Docker builds in your Cargo toolchain: build your frontend, Python environment, or polyglot toolchain inside a Docker build step, embed the output, wire it to embedded services, and ship one executable, with no Docker, Node.js, or Python installs for end users."
+description = "Embed what Docker builds in your Cargo toolchain: build a Dockerfile at compile time, connect its output to embedded services, and ditch Docker at runtime."
 keywords = ["docker", "embed", "assets", "static-files", "compile-time"]
 categories = ["virtualization", "development-tools"]
 [workspace]
@@ -82,8 +82,8 @@ release_targets = [
 release_artifacts = ["tarball"]
 release_build_args = ["--all-features"]
 release_installer_variant = "generic"
- # TODO: Crate publishing may need to depend on https://github.com/jzombie/rust-oxdock/issues/467 lands
-release_publish_crates_io = true
+ # Crate publishing stays off until https://github.com/jzombie/rust-oxdock/issues/467 lands.
+release_publish_crates_io = false
 release_github_release = true
 
 [[bin]]

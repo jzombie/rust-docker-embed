@@ -38,11 +38,10 @@ $bundle = $bundle_rel_text;
 
 # Fingerprints hash context files byte-for-byte, so a
 # CRLF-converted Windows checkout would never match the
-# Linux-built staging. Re-checkout with LF endings first.
-# -u refreshes the index stat cache for the rewritten
-# files, so the worktree does not read as dirty afterwards.
-[os:windows] RUN ["git", "config", "core.autocrlf", "false"];
-[os:windows] RUN ["git", "checkout-index", "-f", "-u", "-a"];
+# Linux-built staging. LF endings are enforced at checkout
+# time by the root `.gitattributes` (`* text=auto eol=lf`),
+# on CI and developer machines alike, without mutating
+# `.git/config` or overwriting uncommitted edits here.
 
 LET $body: STRING = READ "{{ $bundle }}/staging-dirs.txt";
 LET $dirs: LIST<STRING> = TEXT_LINES($body);

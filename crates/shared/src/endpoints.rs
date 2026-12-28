@@ -29,9 +29,10 @@
 //! `docker-embed` facade, service crates never pay for it.
 
 use std::fmt;
-use std::io;
-use std::net::{IpAddr, Shutdown, SocketAddr, TcpListener, TcpStream};
-use std::sync::Arc;
+use std::io::{self, Read, Write};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// The logical endpoint a mapping targets: a concrete
@@ -91,6 +92,19 @@ impl ExposedEndpoint {
         match inner {
             EndpointRef::Port(port) => self.port == Some(*port),
             EndpointRef::Name(name) => self.name.as_deref() == Some(name.as_str()),
+        }
+    }
+
+    /// The canonical [`EndpointRef`] targeting this
+    /// endpoint: its name when named, else its port.
+    /// `None` only for the (unconstructible through the
+    /// public constructors) endpoint with neither a name
+    /// nor a port.
+    pub fn endpoint_ref(&self) -> Option<EndpointRef> {
+        if let Some(name) = &self.name {
+            Some(EndpointRef::Name(name.clone()))
+        } else {
+            self.port.map(EndpointRef::Port)
         }
     }
 }
@@ -169,7 +183,12 @@ impl EndpointMapping {
     /// value shape.
     pub fn parse_publish(raw: &str) -> Result<Self, String> {
         let text = raw.trim();
-        if !text.is_empty() && text.chars().all(|ch| ch.is_ascii_digit()) {
+        // Bare shorthand (`-p 5000`, `-p 5000/tcp`): no outer
+        // colon at all yet, so the Docker `/tcp` suffix must
+        // be peeled before the digit check (`parse_inner`
+        // also accepts it on the long spelling).
+        let bare = text.strip_suffix("/tcp").unwrap_or(text);
+        if !bare.is_empty() && !text.contains(':') && bare.chars().all(|ch| ch.is_ascii_digit()) {
             return Ok(Self {
                 outer: loopback(0),
                 inner: parse_inner(text, raw)?,
@@ -298,20 +317,29 @@ fn strip_protocol_qualifier<'a>(
 
 /// Parse the inner half of a `-p` value: bare digits are
 /// a port (`1`-`65535`; `0` belongs to the outer side),
-/// anything else must be a service name. An optional
-/// `tcp:` qualifier is accepted and dropped; `udp:` is
-/// rejected because every endpoint here is TCP.
+/// anything else must be a service name. The standard
+/// Docker protocol suffix is accepted and dropped
+/// (`5000/tcp`, `web/tcp`), as is the non-standard `tcp:`
+/// prefix qualifier; `udp` in either spelling is rejected
+/// because every endpoint here is TCP.
 fn parse_inner(text: &str, raw: &str) -> Result<EndpointRef, String> {
     let text = text.trim();
-    let text = if let Some(rest) = text.strip_prefix("tcp:") {
-        rest
-    } else if text.starts_with("udp:") {
+    if text.ends_with("/udp") || text.starts_with("udp:") {
         return Err(format!(
             "-p value {raw:?} uses udp, but endpoints are TCP only"
         ));
+    }
+    // Strip the `tcp:` qualifier first, then a single
+    // trailing `/tcp`: `5000/tcp`, `tcp:5000`, and the
+    // mixed `tcp:5000/tcp` all parse, while a doubled
+    // suffix (`5000/tcp/tcp`) keeps a `/` and is rejected
+    // below as an invalid endpoint.
+    let text = if let Some(rest) = text.strip_prefix("tcp:") {
+        rest
     } else {
         text
     };
+    let text = text.strip_suffix("/tcp").unwrap_or(text);
     if text.is_empty() {
         return Err(format!("-p value {raw:?} has an empty inner endpoint"));
     }
@@ -356,6 +384,96 @@ pub struct BoundEndpoint {
     inner: EndpointRef,
     addr: SocketAddr,
     listener: Arc<TcpListener>,
+    /// Set on drop to stop every proxy accept thread
+    /// started from this endpoint (see `start_proxy`).
+    shutdown: Arc<AtomicBool>,
+    /// Join handles of proxy accept threads started from
+    /// this endpoint, so dropping the endpoint wakes and
+    /// joins them (releasing the listening socket)
+    /// instead of leaking a detached accept loop.
+    proxy_threads: Mutex<Vec<std::thread::JoinHandle<()>>>,
+    /// Live proxied-connection count for this endpoint,
+    /// shared by every `start_proxy` call from it (so the
+    /// [`MAX_PROXY_CONNECTIONS`] cap is per endpoint, not
+    /// per accept thread).
+    active: Arc<AtomicUsize>,
+}
+
+impl Drop for BoundEndpoint {
+    fn drop(&mut self) {
+        self.shutdown.store(true, Ordering::SeqCst);
+        let threads: Vec<std::thread::JoinHandle<()>> = self
+            .proxy_threads
+            .lock()
+            .map(|mut threads| std::mem::take(&mut *threads))
+            .unwrap_or_default();
+        if !threads.is_empty() {
+            // Wake each blocked accept with a throwaway
+            // connection (one per accept thread), then join
+            // so the accept threads drop their listener
+            // clones and the bound socket is released
+            // before this drop returns. In-flight proxied
+            // connections observe `shutdown` on their poll
+            // tick and end within that tick.
+            wake_and_join(threads, wake_addr(self.addr));
+        }
+    }
+}
+
+/// Loopback form of `addr` for waking a blocked accept:
+/// an unspecified bind address (`0.0.0.0`/`::`) is reached
+/// via loopback on the same port.
+fn wake_addr(addr: SocketAddr) -> SocketAddr {
+    match addr.ip() {
+        IpAddr::V4(ip) if ip.is_unspecified() => {
+            SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), addr.port())
+        }
+        IpAddr::V6(ip) if ip.is_unspecified() => {
+            SocketAddr::new(IpAddr::V6(Ipv6Addr::LOCALHOST), addr.port())
+        }
+        _ => addr,
+    }
+}
+
+/// Send one wake-up connection per thread, then join.
+/// A wake that cannot connect (interface down, packet
+/// filtering, exhausted ephemeral ports) gets only a
+/// bounded grace poll, then its handle drops and detaches
+/// instead of hanging the caller forever on `accept()`.
+fn wake_and_join(threads: Vec<std::thread::JoinHandle<()>>, wake: SocketAddr) {
+    let woke: Vec<bool> = threads
+        .iter()
+        .map(|_| TcpStream::connect_timeout(&wake, Duration::from_millis(200)).is_ok())
+        .collect();
+    for (thread, woke) in threads.into_iter().zip(woke) {
+        if woke {
+            let _ = thread.join();
+            continue;
+        }
+        let deadline = Instant::now() + Duration::from_millis(250);
+        while !thread.is_finished() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        if thread.is_finished() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// `addr` rewritten for display/opening in a browser: an
+/// unspecified bind address (`0.0.0.0`/`::`) is not
+/// routable, so it becomes the matching loopback address.
+/// Every other address is returned unchanged.
+pub fn browser_addr(addr: SocketAddr) -> SocketAddr {
+    wake_addr(addr)
+}
+
+/// `http://` URL for `addr` with [`browser_addr`]
+/// normalization, for printing or passing to a browser
+/// opener (`http://127.0.0.1:3000` for a `0.0.0.0:3000`
+/// bind, `http://[::1]:3000` for `[::]:3000`).
+pub fn browser_url(addr: SocketAddr) -> String {
+    format!("http://{}", browser_addr(addr))
 }
 
 impl BoundEndpoint {
@@ -379,8 +497,25 @@ impl BoundEndpoint {
 
     /// Forward this socket's connections to a spawned
     /// child's internal loopback address.
+    ///
+    /// The accept thread is owned by this endpoint:
+    /// dropping the endpoint (with its `BoundEndpoints`)
+    /// signals shutdown, wakes the blocked accept, joins
+    /// the thread, and releases the bound socket. In-flight
+    /// connections observe the same shutdown flag on their
+    /// poll tick and close promptly. Active connections
+    /// are bounded (see [`MAX_PROXY_CONNECTIONS`]) across
+    /// every proxy started from this endpoint.
     pub fn start_proxy(&self, target: SocketAddr) {
-        start_proxy(Arc::clone(&self.listener), target);
+        let thread = start_proxy_inner(
+            Arc::clone(&self.listener),
+            target,
+            Arc::clone(&self.shutdown),
+            Arc::clone(&self.active),
+        );
+        if let Ok(mut threads) = self.proxy_threads.lock() {
+            threads.push(thread);
+        }
     }
 }
 
@@ -449,6 +584,9 @@ pub fn bind_mappings(mappings: &[EndpointMapping]) -> Result<BoundEndpoints, Str
             inner: mapping.inner.clone(),
             addr,
             listener: Arc::new(listener),
+            shutdown: Arc::new(AtomicBool::new(false)),
+            proxy_threads: Mutex::new(Vec::new()),
+            active: Arc::new(AtomicUsize::new(0)),
         });
     }
     Ok(BoundEndpoints { endpoints })
@@ -484,49 +622,232 @@ pub fn wait_until_accepting(addr: SocketAddr, timeout: Duration) -> bool {
     }
 }
 
+/// Maximum simultaneously proxied connections per
+/// endpoint. Bursts beyond this are dropped cleanly
+/// instead of exhausting OS threads.
+pub const MAX_PROXY_CONNECTIONS: usize = 64;
+
+/// Timeout for connecting a proxied connection to its
+/// target.
+pub const PROXY_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Per-read poll timeout on both sides of a proxied
+/// connection. Reads are retried on timeout (a direction
+/// legitimately idle for minutes, a Vite HMR WebSocket
+/// receiving no client frames or an SSE stream between
+/// events, is still a live connection), so this only
+/// bounds how promptly the copy loops notice the shared
+/// shutdown flag and shared idle deadline.
+pub const PROXY_POLL_TIMEOUT: Duration = Duration::from_millis(250);
+
+/// Write timeout applied to both sides of a proxied
+/// connection, so a receiver that never drains cannot pin
+/// a sender thread forever.
+pub const PROXY_IO_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// A proxied connection in which *neither* direction has
+/// moved a byte for this long is treated as dead when the
+/// owner has not signalled shutdown either; activity in
+/// either direction refreshes the deadline for both.
+pub const PROXY_IDLE_TIMEOUT: Duration = Duration::from_secs(300);
+
 /// Accept on a runner-bound listener forever, spawning
-/// one forwarding thread-pair per connection. Detached on
-/// purpose: process exit (main returning) ends the loop.
-/// Accept errors back off briefly instead of spinning.
+/// one forwarding thread-pair per connection (bounded by
+/// [`MAX_PROXY_CONNECTIONS`]). Detached on purpose: the
+/// caller handed over bare listener ownership, so process
+/// exit (main returning) ends the loop. Prefer
+/// [`BoundEndpoint::start_proxy`], whose accept thread is
+/// tied to the endpoint's lifetime. Accept errors back
+/// off briefly instead of spinning.
 pub fn start_proxy(listener: Arc<TcpListener>, target: SocketAddr) {
+    // No owner can signal this one: the flag is shared only
+    // with the accept thread, which observes it forever
+    // false and runs until process exit.
+    let _ = start_proxy_inner(
+        listener,
+        target,
+        Arc::new(AtomicBool::new(false)),
+        Arc::new(AtomicUsize::new(0)),
+    );
+}
+
+/// Shutdown-aware proxy loop: accepts until `shutdown` is
+/// set (the endpoint's drop wakes the blocked accept with
+/// a throwaway connection, which the loop recognizes and
+/// exits on, dropping its listener clone). Returns the
+/// accept thread's handle for the owner to join.
+fn start_proxy_inner(
+    listener: Arc<TcpListener>,
+    target: SocketAddr,
+    shutdown: Arc<AtomicBool>,
+    active: Arc<AtomicUsize>,
+) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
-        loop {
+        while !shutdown.load(Ordering::Acquire) {
             match listener.accept() {
                 Ok((client, _)) => {
-                    std::thread::spawn(move || proxy_connection(client, target));
+                    if shutdown.load(Ordering::Acquire) {
+                        break;
+                    }
+                    // Atomic acquire: `try_update` folds the
+                    // cap check and the increment into one
+                    // operation (a load-then-add pair races when
+                    // accept threads share the counter).
+                    let acquired =
+                        active.try_update(Ordering::AcqRel, Ordering::Acquire, |count| {
+                            (count < MAX_PROXY_CONNECTIONS).then_some(count + 1)
+                        });
+                    if acquired.is_err() {
+                        // Bounded semaphore full: clean drop,
+                        // no thread spent on this connection.
+                        continue;
+                    }
+                    let guard = ActiveGuard(Arc::clone(&active));
+                    let conn_shutdown = Arc::clone(&shutdown);
+                    let spawned = std::thread::Builder::new()
+                        .spawn(move || proxy_connection(client, target, guard, conn_shutdown));
+                    if spawned.is_err() {
+                        // Thread creation refused (resource
+                        // exhaustion): `guard` drops with the
+                        // closure, releasing the slot.
+                    }
                 }
                 Err(_) => std::thread::sleep(Duration::from_millis(50)),
             }
         }
-    });
+    })
+}
+
+/// Releases one active-connection slot on drop.
+struct ActiveGuard(Arc<AtomicUsize>);
+
+impl Drop for ActiveGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 // Forward bytes both ways between one accepted client and
 // the target until either side closes, then shut both
-// writes down so the peer sees EOF instead of a hang.
-fn proxy_connection(mut client: TcpStream, target: SocketAddr) {
-    let Ok(mut upstream) = TcpStream::connect(target) else {
+// writes down so the peer sees EOF instead of a hang. The
+// dial is time-bounded, writes are time-bounded
+// (`PROXY_IO_TIMEOUT`), and reads poll (`PROXY_POLL_TIMEOUT`)
+// so the loops observe the endpoint's `shutdown` within one
+// tick and a direction idle for minutes (HMR WebSocket, SSE)
+// does not read as a dead connection: only inactivity in
+// *both* directions past `PROXY_IDLE_TIMEOUT` ends the
+// connection on its own. `_guard` holds the active slot
+// until both directions finish.
+fn proxy_connection(
+    mut client: TcpStream,
+    target: SocketAddr,
+    _guard: ActiveGuard,
+    shutdown: Arc<AtomicBool>,
+) {
+    let Ok(mut upstream) = TcpStream::connect_timeout(&target, PROXY_CONNECT_TIMEOUT) else {
         return;
     };
+    let _ = client.set_read_timeout(Some(PROXY_POLL_TIMEOUT));
+    let _ = client.set_write_timeout(Some(PROXY_IO_TIMEOUT));
+    let _ = upstream.set_read_timeout(Some(PROXY_POLL_TIMEOUT));
+    let _ = upstream.set_write_timeout(Some(PROXY_IO_TIMEOUT));
     let Ok(mut client_read) = client.try_clone() else {
         return;
     };
     let Ok(mut upstream_write) = upstream.try_clone() else {
         return;
     };
-    let back = std::thread::spawn(move || {
-        let _ = io::copy(&mut upstream, &mut client);
+    // Shared last-activity stamp (milliseconds since this
+    // connection dialled): either direction's progress
+    // refreshes it for both, which is what keeps a
+    // one-direction-silent stream alive.
+    let started = Instant::now();
+    let last_activity = Arc::new(AtomicU64::new(0));
+    let back_shutdown = Arc::clone(&shutdown);
+    let back_activity = Arc::clone(&last_activity);
+    let back = std::thread::Builder::new().spawn(move || {
+        let _ = copy_polling(
+            &mut upstream,
+            &mut client,
+            &back_shutdown,
+            &back_activity,
+            started,
+        );
         let _ = client.shutdown(Shutdown::Write);
     });
-    let _ = io::copy(&mut client_read, &mut upstream_write);
+    let Ok(back) = back else {
+        return;
+    };
+    let _ = copy_polling(
+        &mut client_read,
+        &mut upstream_write,
+        &shutdown,
+        &last_activity,
+        started,
+    );
     let _ = upstream_write.shutdown(Shutdown::Write);
     let _ = back.join();
+}
+
+/// Copy `src` to `dst` in poll-sized reads. A read timeout
+/// (`WouldBlock`/`TimedOut` from the short
+/// `PROXY_POLL_TIMEOUT`) is not an error: the loop retries
+/// unless the endpoint is shutting down (checked every
+/// tick, Acquire) or neither direction has moved a byte
+/// for `PROXY_IDLE_TIMEOUT`. A graceful EOF returns `Ok`
+/// so the caller's half-close (`shutdown(Write)` on the
+/// peer) leaves the reverse direction free to finish
+/// delivering a response.
+fn copy_polling(
+    src: &mut TcpStream,
+    dst: &mut TcpStream,
+    shutdown: &AtomicBool,
+    last_activity: &AtomicU64,
+    started: Instant,
+) -> io::Result<()> {
+    let mut buf = [0u8; 8192];
+    loop {
+        if shutdown.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        match src.read(&mut buf) {
+            Ok(0) => return Ok(()),
+            Ok(count) => {
+                last_activity.store(started.elapsed().as_millis() as u64, Ordering::Release);
+                dst.write_all(&buf[..count])?;
+            }
+            Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+            Err(err)
+                if matches!(
+                    err.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                ) =>
+            {
+                if shutdown.load(Ordering::Acquire) {
+                    return Ok(());
+                }
+                // Load the shared stamp *before* sampling
+                // elapsed, and saturate: the other direction's
+                // thread can store a timestamp newer than this
+                // sample (it read bytes while this thread woke
+                // from its poll), and a plain subtraction would
+                // underflow, panicking in debug builds and
+                // wrapping to a huge idle duration in release.
+                let last_ms = last_activity.load(Ordering::Acquire);
+                let now_ms = started.elapsed().as_millis() as u64;
+                let idle_ms = now_ms.saturating_sub(last_ms);
+                if Duration::from_millis(idle_ms) >= PROXY_IDLE_TIMEOUT {
+                    return Ok(());
+                }
+            }
+            Err(err) => return Err(err),
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::{Read as _, Write as _};
 
     #[test]
     fn publish_values_parse_docker_style() {
@@ -574,6 +895,36 @@ mod tests {
         assert_eq!(published.inner, EndpointRef::Port(5000));
         assert!(EndpointMapping::parse_publish("0:udp:53").is_err());
 
+        // Standard Docker `/tcp` suffix accepted in every
+        // spelling; `/udp` rejected.
+        for value in [
+            "8080:5000/tcp",
+            "0:web/tcp",
+            "5000/tcp",
+            "8080:tcp:5000/tcp",
+        ] {
+            let published = EndpointMapping::parse_publish(value)
+                .unwrap_or_else(|err| panic!("{value} should parse: {err}"));
+            let expected = if value.contains("web") {
+                EndpointRef::Name("web".to_string())
+            } else {
+                EndpointRef::Port(5000)
+            };
+            assert_eq!(published.inner, expected, "{value}");
+        }
+        assert_eq!(
+            EndpointMapping::parse_publish("8080:5000/tcp")
+                .expect("outer with /tcp inner")
+                .outer,
+            SocketAddr::from(([127, 0, 0, 1], 8080))
+        );
+        assert!(EndpointMapping::parse_publish("8080:5000/udp").is_err());
+        assert!(EndpointMapping::parse_publish("8080:web/udp").is_err());
+        assert!(EndpointMapping::parse_publish("5000/udp").is_err());
+        // A doubled suffix is malformed, not stripped twice.
+        assert!(EndpointMapping::parse_publish("8080:5000/tcp/tcp").is_err());
+        assert!(EndpointMapping::parse_publish("8080:web/tcp/tcp").is_err());
+
         assert!(EndpointMapping::parse_publish("nope").is_err());
         assert!(EndpointMapping::parse_publish("8080:").is_err());
         assert!(EndpointMapping::parse_publish("8080:0").is_err());
@@ -614,6 +965,15 @@ mod tests {
         assert!(web.matches(&EndpointRef::Port(5000)));
         assert!(web.matches(&EndpointRef::Name("web".to_string())));
         assert!(!web.matches(&EndpointRef::Port(5173)));
+        // The canonical ref prefers the name, else the port.
+        assert_eq!(
+            web.endpoint_ref(),
+            Some(EndpointRef::Name("web".to_string()))
+        );
+        assert_eq!(
+            ExposedEndpoint::port(5000).endpoint_ref(),
+            Some(EndpointRef::Port(5000))
+        );
     }
 
     #[test]
@@ -702,9 +1062,248 @@ mod tests {
     }
 
     #[test]
+    fn browser_url_normalizes_wildcard_binds() {
+        assert_eq!(
+            browser_url(SocketAddr::from(([0, 0, 0, 0], 3000))),
+            "http://127.0.0.1:3000"
+        );
+        assert_eq!(
+            browser_url(SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED), 3000)),
+            "http://[::1]:3000"
+        );
+        // Concrete addresses pass through unchanged.
+        assert_eq!(
+            browser_url(SocketAddr::from(([127, 0, 0, 1], 8080))),
+            "http://127.0.0.1:8080"
+        );
+    }
+
+    #[test]
+    fn dropping_bound_endpoints_stops_proxy_and_releases_port() {
+        let mapping = EndpointMapping::parse_publish("0:web").expect("parse -p 0:web");
+        let bound = bind_mappings(std::slice::from_ref(&mapping)).expect("bind mappings");
+        let outer = bound.addr().expect("outer addr");
+        let dead_port = ephemeral_loopback_port().expect("reserve dead port");
+        bound
+            .primary()
+            .expect("primary endpoint")
+            .start_proxy(SocketAddr::from(([127, 0, 0, 1], dead_port)));
+        drop(bound);
+        // The accept thread was woken and joined on drop,
+        // so the bound socket is released synchronously:
+        // nothing accepts there any more and the port can
+        // be re-bound immediately.
+        assert!(
+            TcpStream::connect_timeout(&outer, Duration::from_millis(200)).is_err(),
+            "{outer} should refuse connections after the proxy stopped"
+        );
+        let _rebound = TcpListener::bind(outer).expect("outer port released on drop");
+    }
+
+    #[test]
+    fn dropping_bound_endpoints_closes_in_flight_proxy_connections() {
+        // Internal server that accepts and then stays silent:
+        // the proxied connection is fully established and idle
+        // in both directions when the endpoint drops.
+        let internal_port = ephemeral_loopback_port().expect("reserve internal port");
+        let internal_addr = SocketAddr::from(([127, 0, 0, 1], internal_port));
+        let upstream = TcpListener::bind(internal_addr).expect("bind upstream");
+        let (accepted_tx, accepted_rx) = std::sync::mpsc::channel::<()>();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = upstream.accept().expect("upstream accept");
+            let _ = accepted_tx.send(());
+            // Blocked reading: EOF here proves the proxy's
+            // client-to-upstream loop ended on shutdown and
+            // half-closed this socket (within its poll tick,
+            // far inside the 5s read timeout).
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .expect("read timeout");
+            let mut buf = [0u8; 16];
+            stream.read(&mut buf).expect("upstream read")
+        });
+
+        let mapping = EndpointMapping::parse_publish("0:web").expect("parse -p 0:web");
+        let bound = bind_mappings(std::slice::from_ref(&mapping)).expect("bind mappings");
+        let outer = bound.addr().expect("outer addr");
+        bound
+            .primary()
+            .expect("primary endpoint")
+            .start_proxy(internal_addr);
+
+        let mut client = TcpStream::connect(outer).expect("connect outer");
+        client
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .expect("read timeout");
+        // The proxy has dialled upstream and both copy loops
+        // are parked in their poll reads.
+        accepted_rx.recv().expect("upstream accepted");
+        drop(bound);
+        // Back direction: the proxy half-closes the client's
+        // write side, so the idle client reads EOF instead of
+        // hanging on its timeout.
+        let mut buf = [0u8; 16];
+        assert_eq!(
+            client.read(&mut buf).expect("read after drop"),
+            0,
+            "in-flight connection must close when endpoints drop"
+        );
+        // Forward direction: upstream likewise reads EOF.
+        assert_eq!(server.join().expect("server thread"), 0);
+    }
+
+    #[test]
+    fn copy_polling_survives_last_activity_ahead_of_elapsed_sample() {
+        // Regression: the idle check sampled `started.elapsed()`
+        // and *then* loaded the shared `last_activity`. When the
+        // opposite direction stored a fresher stamp between the
+        // two, `elapsed - last_activity` underflowed, panicking
+        // the copy thread in debug builds and wrapping into a
+        // huge idle duration (instant teardown) in release.
+        fn stream_pair() -> (TcpStream, TcpStream) {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("bind pair listener");
+            let addr = listener.local_addr().expect("pair listener addr");
+            let client = TcpStream::connect(addr).expect("connect pair");
+            let (server, _) = listener.accept().expect("accept pair");
+            (client, server)
+        }
+
+        let (mut peer_in, src) = stream_pair();
+        let (peer_out, dst) = stream_pair();
+        let mut src = src;
+        let mut dst = dst;
+        src.set_read_timeout(Some(PROXY_POLL_TIMEOUT))
+            .expect("read timeout");
+        let mut peer_out = peer_out;
+        peer_out
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .expect("read timeout");
+
+        let started = Instant::now();
+        // A stamp a minute in the future relative to the
+        // elapsed samples the poll loop is about to take:
+        // exactly the interleaving the other direction's
+        // store produces.
+        let last_activity = Arc::new(AtomicU64::new(60_000));
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let (done_tx, done_rx) = std::sync::mpsc::channel::<Result<(), String>>();
+        {
+            let shutdown = Arc::clone(&shutdown);
+            let last_activity = Arc::clone(&last_activity);
+            std::thread::spawn(move || {
+                let result = copy_polling(&mut src, &mut dst, &shutdown, &last_activity, started)
+                    .map_err(|err| err.to_string());
+                let _ = done_tx.send(result);
+            });
+        }
+
+        // Several poll ticks with no traffic: the loop must
+        // neither panic nor idle-expire the connection.
+        std::thread::sleep(Duration::from_millis(600));
+        peer_in.write_all(b"ping").expect("write ping");
+        let mut buf = [0u8; 4];
+        peer_out.read_exact(&mut buf).expect("read ping");
+        assert_eq!(&buf, b"ping");
+
+        // Unidirectional streaming across more poll ticks
+        // keeps flowing.
+        std::thread::sleep(Duration::from_millis(300));
+        peer_in.write_all(b"pong").expect("write pong");
+        peer_out.read_exact(&mut buf).expect("read pong");
+        assert_eq!(&buf, b"pong");
+
+        shutdown.store(true, Ordering::Release);
+        let result = done_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("copy loop ends on shutdown within a poll tick");
+        assert_eq!(result, Ok(()));
+    }
+
+    #[test]
     fn wait_until_accepting_times_out_without_listener() {
         let port = ephemeral_loopback_port().expect("reserve port");
         let addr = SocketAddr::from(([127, 0, 0, 1], port));
         assert!(!wait_until_accepting(addr, Duration::from_millis(100)));
+    }
+
+    #[test]
+    fn wake_and_join_with_dead_wake_address_returns_promptly() {
+        // The wake target has no listener, so every wake
+        // connect fails. The helper must detach after its
+        // bounded grace poll instead of joining a thread
+        // that sleeps far longer than the grace window.
+        let dead_port = ephemeral_loopback_port().expect("reserve dead port");
+        let dead = SocketAddr::from(([127, 0, 0, 1], dead_port));
+        let sleeper = std::thread::spawn(|| std::thread::sleep(Duration::from_secs(30)));
+        let started = Instant::now();
+        wake_and_join(vec![sleeper], dead);
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "dead wake must not join: took {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn proxy_connection_cap_is_shared_across_start_proxy_calls() {
+        // Upstream accepts and holds every stream open, so
+        // each proxied connection keeps its active slot.
+        let internal_port = ephemeral_loopback_port().expect("reserve internal port");
+        let internal_addr = SocketAddr::from(([127, 0, 0, 1], internal_port));
+        let upstream = TcpListener::bind(internal_addr).expect("bind upstream");
+        let (accepted_tx, accepted_rx) = std::sync::mpsc::channel::<()>();
+        let upstream_thread = std::thread::spawn(move || {
+            let mut held: Vec<TcpStream> = Vec::new();
+            while let Ok((stream, _)) = upstream.accept() {
+                let _ = accepted_tx.send(());
+                held.push(stream);
+            }
+        });
+
+        let mapping = EndpointMapping::parse_publish("0:web").expect("parse -p 0:web");
+        let bound = bind_mappings(std::slice::from_ref(&mapping)).expect("bind mappings");
+        let outer = bound.addr().expect("outer addr");
+        let endpoint = bound.primary().expect("primary endpoint");
+        // Two accept threads on one endpoint share one cap.
+        endpoint.start_proxy(internal_addr);
+        endpoint.start_proxy(internal_addr);
+
+        let mut clients: Vec<TcpStream> = Vec::new();
+        for _ in 0..MAX_PROXY_CONNECTIONS {
+            let client = TcpStream::connect(outer).expect("connect outer at cap");
+            clients.push(client);
+        }
+        for index in 0..MAX_PROXY_CONNECTIONS {
+            accepted_rx
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap_or_else(|_| panic!("upstream never accepted connection {index}"));
+        }
+        assert_eq!(
+            endpoint.active.load(Ordering::SeqCst),
+            MAX_PROXY_CONNECTIONS,
+            "every held connection must occupy a slot"
+        );
+
+        // The next connection is accepted at OS level, then
+        // dropped by the full semaphore: it reads EOF and
+        // upstream never sees it.
+        let mut overflow = TcpStream::connect(outer).expect("connect overflow client");
+        overflow
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .expect("read timeout");
+        let mut buf = [0u8; 1];
+        match overflow.read(&mut buf) {
+            Ok(0) | Err(_) => {}
+            Ok(n) => panic!("overflow connection read {n} bytes, expected a clean drop"),
+        }
+        assert_eq!(
+            accepted_rx.recv_timeout(Duration::from_millis(300)),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout),
+            "overflow connection must never reach upstream"
+        );
+
+        drop(clients);
+        drop(bound);
+        drop(upstream_thread);
     }
 }

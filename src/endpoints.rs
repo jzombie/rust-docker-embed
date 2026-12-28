@@ -45,6 +45,18 @@ pub struct EndpointArgs {
     pub listen: Vec<EndpointMapping>,
 }
 
+/// Whether two outer addresses would claim the same
+/// socket: same nonzero port on equal IPs, or either side
+/// unspecified (a wildcard bind covers the concrete
+/// loopback/interface address on that port). Port `0` is
+/// ephemeral on both sides and never collides.
+#[cfg(feature = "net-cli")]
+fn addrs_overlap(a: std::net::SocketAddr, b: std::net::SocketAddr) -> bool {
+    a.port() != 0
+        && a.port() == b.port()
+        && (a.ip() == b.ip() || a.ip().is_unspecified() || b.ip().is_unspecified())
+}
+
 #[cfg(feature = "net-cli")]
 impl EndpointArgs {
     /// Declared mappings, `-p` entries first.
@@ -69,6 +81,56 @@ impl EndpointArgs {
             && let Some(default) = default
         {
             mappings.push(EndpointMapping::listen(default));
+        }
+        validate_exposed(&mappings, exposed)?;
+        bind_mappings(&mappings)
+    }
+
+    /// Like [`Self::bind_exposed`], but `default_addr`
+    /// binds whenever no user mapping targets
+    /// `default_endpoint`, even when secondary endpoints
+    /// are mapped explicitly. Without this, `-p
+    /// 5174:dev` alone would suppress the default `web`
+    /// listener entirely and the binary would abort with
+    /// `no web endpoint was bound`. `default_endpoint`
+    /// must be one of `exposed` (typically the public
+    /// `web` endpoint, matched by port or by name).
+    pub fn bind_exposed_with_default_for(
+        &self,
+        exposed: &[ExposedEndpoint],
+        default_endpoint: &ExposedEndpoint,
+        default_addr: std::net::SocketAddr,
+    ) -> Result<BoundEndpoints, String> {
+        let mut mappings = self.mappings();
+        if !mappings
+            .iter()
+            .any(|mapping| default_endpoint.matches(&mapping.inner))
+        {
+            // The fallback targets the default endpoint
+            // itself, whatever address it binds on: deriving
+            // the inner from `default_addr.port()` (as
+            // `EndpointMapping::listen` does) would reject an
+            // ephemeral (`:0`) or remapped default port that
+            // differs from the endpoint's logical port.
+            let inner = default_endpoint.endpoint_ref().ok_or_else(|| {
+                format!("default endpoint {default_endpoint} has neither a name nor a port")
+            })?;
+            for mapping in &mappings {
+                if addrs_overlap(mapping.outer, default_addr) {
+                    return Err(format!(
+                        "default address {default_addr} for endpoint {default_endpoint} \
+                         conflicts with an explicit mapping for {} on {}: \
+                         specify an explicit mapping for {default_endpoint} \
+                         (for example -p 0:{inner}) or change the \
+                         conflicting mapping's outer address",
+                        mapping.inner, mapping.outer
+                    ));
+                }
+            }
+            mappings.push(EndpointMapping {
+                outer: default_addr,
+                inner,
+            });
         }
         validate_exposed(&mappings, exposed)?;
         bind_mappings(&mappings)
@@ -153,5 +215,73 @@ mod tests {
         // No flags and no default binds nothing.
         let bound = none.bind_exposed(&web, None).expect("bind nothing");
         assert!(bound.is_empty());
+    }
+
+    #[test]
+    fn bind_exposed_with_default_for_keeps_web_when_only_dev_is_mapped() {
+        // Port 3100 (not the 3000 the sibling test binds):
+        // cargo runs these tests in parallel.
+        let web = ExposedEndpoint::named(3100, "web");
+        let dev = ExposedEndpoint::named(5173, "dev");
+        let exposed = [web.clone(), dev];
+        let default = SocketAddr::from(([127, 0, 0, 1], 3100));
+
+        // `-p 5174:dev` alone: the default web listener is
+        // added alongside, not suppressed.
+        let args = EndpointArgs::try_parse_from(["prog", "-p", "5174:dev"]).expect("parse dev");
+        let bound = args
+            .bind_exposed_with_default_for(&exposed, &web, default)
+            .expect("bind dev plus default web");
+        assert_eq!(bound.endpoints().len(), 2);
+        assert_eq!(bound.addr_for(&web), Some(default));
+        drop(bound);
+
+        // An explicit web mapping (by name or port, either
+        // spelling) suppresses the default: no duplicate.
+        for value in ["0:web", "0:3100"] {
+            let args = EndpointArgs::try_parse_from(["prog", "-p", value]).expect("parse web");
+            let bound = args
+                .bind_exposed_with_default_for(&exposed, &web, default)
+                .expect("bind explicit web");
+            assert_eq!(bound.endpoints().len(), 1, "{value}");
+            assert_eq!(bound.addr_for(&web), bound.addr(), "{value}");
+        }
+
+        // An ephemeral (or otherwise remapped) default
+        // address still targets `web`: the fallback inner
+        // comes from the endpoint, not from the address's
+        // port, so `:0` does not fail validation.
+        let ephemeral = SocketAddr::from(([127, 0, 0, 1], 0));
+        let args = EndpointArgs::try_parse_from(["prog", "-p", "5174:dev"]).expect("parse dev");
+        let bound = args
+            .bind_exposed_with_default_for(&exposed, &web, ephemeral)
+            .expect("bind ephemeral default web");
+        let web_addr = bound.addr_for(&web).expect("web bound");
+        assert_ne!(web_addr.port(), 0, "ephemeral default resolved");
+        drop(bound);
+
+        // A default address an explicit mapping already
+        // claimed for another endpoint is an explicit,
+        // actionable error, not a bind-time collision
+        // blaming the default endpoint's logical port.
+        let claimed = SocketAddr::from(([127, 0, 0, 1], 3101));
+        let args = EndpointArgs::try_parse_from(["prog", "-p", "3101:dev"]).expect("parse dev");
+        let err = args
+            .bind_exposed_with_default_for(&exposed, &web, claimed)
+            .err()
+            .expect("claimed default address must fail");
+        assert!(err.contains("3101"), "error names the address: {err}");
+        assert!(
+            err.contains("explicit mapping for 3100/web"),
+            "error is actionable: {err}"
+        );
+
+        // `--listen 3100` targets web by port, so no
+        // default duplicate either.
+        let args = EndpointArgs::try_parse_from(["prog", "--listen", "3100"]).expect("parse");
+        let bound = args
+            .bind_exposed_with_default_for(&exposed, &web, default)
+            .expect("bind listen web");
+        assert_eq!(bound.endpoints().len(), 1);
     }
 }

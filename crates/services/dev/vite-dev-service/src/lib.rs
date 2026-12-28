@@ -36,13 +36,11 @@ use std::{
 use docker_embed_extras::oxdock::{GuardedPath, SpawnedExec, oxdock_exec, oxdock_spawn};
 use docker_embed_shared::endpoints::{BoundEndpoints, ExposedEndpoint, ephemeral_loopback_port};
 
-/// Port Vite listens on inside the container, and the
-/// inner port a runner mapping exposes it by (`-p
-/// 5174:5173` or `-p 0:dev` to reach Vite directly,
-/// bypassing the caller's proxy). The host side Docker
-/// publishes onto is an internal port this crate reserves;
-/// the caller proxies to the handle's published port.
-pub const DEFAULT_DEV_PORT: u16 = 5173;
+/// Crate-wide constants (the default dev port among
+/// them): see the module for the full list.
+pub mod constants;
+
+pub use constants::DEFAULT_DEV_PORT;
 
 /// Configuration for [`start`].
 ///
@@ -61,12 +59,20 @@ pub struct ViteDevConfig<'a> {
     pub frontend_dir: &'a Path,
     /// The runner's bound endpoints, borrowed from the
     /// caller (who binds them before calling [`start`]).
-    /// The first endpoint's port is the public port Vite's
-    /// HMR client is pointed back at, so upgrades arrive
-    /// through the caller's proxy; any endpoint bound for
-    /// the dev inner (`5173`/`dev`) is additionally proxied
-    /// straight to Vite once it is up.
+    /// Any endpoint bound for the dev inner (`5173`/`dev`)
+    /// is additionally proxied straight to Vite once it
+    /// is up.
     pub endpoints: &'a BoundEndpoints,
+    /// The caller's public `web` endpoint (one of the
+    /// exposed set it bound `endpoints` against). Its
+    /// bound port (resolved via
+    /// `endpoints.addr_for(web)`) is the public port
+    /// Vite's HMR client is pointed back at, so upgrades
+    /// arrive through the caller's proxy. Resolved by
+    /// endpoint identity, never by position: a `-p
+    /// 5174:dev` mapping listed first must not be mistaken
+    /// for the public web listener.
+    pub web: &'a ExposedEndpoint,
     /// Optional extra `--build-context name=path`; `path` is resolved
     /// relative to `manifest_dir`.
     pub build_context: Option<(&'a str, &'a Path)>,
@@ -82,12 +88,14 @@ impl<'a> ViteDevConfig<'a> {
         manifest_dir: &'a Path,
         frontend_dir: &'a Path,
         endpoints: &'a BoundEndpoints,
+        web: &'a ExposedEndpoint,
     ) -> Self {
         ViteDevConfig {
             name,
             manifest_dir,
             frontend_dir,
             endpoints,
+            web,
             build_context: None,
             tmpfs: &[],
             prepare: None,
@@ -113,21 +121,31 @@ impl ViteDevServer {
     }
 }
 
+/// Public port Vite's HMR client is pointed back at: the
+/// bound port of the caller's `web` endpoint. Fails when
+/// no mapping targeted `web`.
+fn public_port(endpoints: &BoundEndpoints, web: &ExposedEndpoint) -> Result<u16, String> {
+    endpoints
+        .addr_for(web)
+        .map(|addr| addr.port())
+        .ok_or_else(|| {
+            "vite-dev-service needs a bound endpoint for the public web listener \
+         (no web endpoint was bound)"
+                .to_string()
+        })
+}
+
 /// Build the image and start its Vite dev server in a container.
 pub fn start(config: &ViteDevConfig) -> Result<ViteDevServer, String> {
     // The public port comes from the runner's already-bound
     // endpoints, so it cannot collide with the internal dev
     // port reserved below: that reservation never hands out
     // a port still bound by the runner. No caller-supplied
-    // port numbers, no collision check.
-    let public_port = config
-        .endpoints
-        .primary()
-        .map(|endpoint| endpoint.addr().port())
-        .ok_or_else(|| {
-            "vite-dev-service needs at least one bound endpoint (the public web listener)"
-                .to_string()
-        })?;
+    // port numbers, no collision check. Resolved for the
+    // caller's `web` endpoint specifically, never the
+    // first bound endpoint, which a `-p 5174:dev` mapping
+    // listed ahead of the web publish would otherwise win.
+    let public_port = public_port(config.endpoints, config.web)?;
     let dev_port = ephemeral_loopback_port()
         .map_err(|err| format!("failed to reserve an internal dev port: {err}"))?;
 
@@ -360,7 +378,7 @@ mod tests {
             .expect("bind endpoints")
     }
 
-    fn config(endpoints: &BoundEndpoints) -> ViteDevConfig<'_> {
+    fn config<'a>(endpoints: &'a BoundEndpoints, web: &'a ExposedEndpoint) -> ViteDevConfig<'a> {
         // A manifest directory that does not exist: validation tests
         // must fail before any Docker use.
         ViteDevConfig {
@@ -368,16 +386,22 @@ mod tests {
             manifest_dir: Path::new("/nonexistent/docker-embed-vite-dev-service-test"),
             frontend_dir: Path::new("container"),
             endpoints,
+            web,
             build_context: None,
             tmpfs: &[],
             prepare: None,
         }
     }
 
+    fn web_endpoint() -> ExposedEndpoint {
+        ExposedEndpoint::named(3000, "web")
+    }
+
     #[test]
     fn unbound_endpoints_are_rejected() {
         let bound = docker_embed_shared::endpoints::bind_mappings(&[]).expect("bind no endpoints");
-        let config = config(&bound);
+        let web = web_endpoint();
+        let config = config(&bound, &web);
         assert!(
             matches!(start(&config), Err(message) if message.contains("bound endpoint")),
             "expected an unbound-endpoints error"
@@ -387,11 +411,31 @@ mod tests {
     #[test]
     fn missing_frontend_is_rejected() {
         let bound = bound_endpoints();
-        let config = config(&bound);
+        let web = web_endpoint();
+        let config = config(&bound, &web);
         assert!(
             matches!(start(&config), Err(message) if message.contains("not found")),
             "expected a missing-frontend error"
         );
+    }
+
+    #[test]
+    fn public_port_resolves_web_not_first_mapping() {
+        // `-p 5174:dev` listed ahead of the web publish
+        // puts dev at index 0; the HMR public port must
+        // still be web's bound port, never 5174.
+        use docker_embed_shared::endpoints::EndpointMapping;
+        let mappings = [
+            EndpointMapping::parse_publish("5174:dev").expect("parse dev first"),
+            EndpointMapping::parse_publish("0:web").expect("parse web second"),
+        ];
+        let bound =
+            docker_embed_shared::endpoints::bind_mappings(&mappings).expect("bind endpoints");
+        let web = web_endpoint();
+        let web_port = bound.addr_for(&web).expect("web addr").port();
+        assert_ne!(web_port, 0);
+        assert_eq!(public_port(&bound, &web), Ok(web_port));
+        assert_ne!(web_port, 5174);
     }
 
     #[test]

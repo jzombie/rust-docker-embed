@@ -17,11 +17,18 @@ EXPORT [FUNC MEMBER_DIRS, FUNC PACKAGE_DIR, FUNC IS_PRUNED];
 
 # Prune predicate for tree scans:
 # - Build output at any depth (`target/` segments).
-# - VCS internals (`.git/` segments).
+# - VCS internals (`.git/` segments, at any depth).
+# - Staging/scratch trees: `.docker-embed/`, `legs/`,
+#   `prebuilt-leg/`, `prebuilt-containers/`, and
+#   `.oxdock-pre-build-artifact/`.
+# - Windows backslash separators are normalized first, so
+#   `target\debug\...` prunes exactly like `target/debug/...`.
 FUNC IS_PRUNED($path: STRING): BOOL {
-  IF TEXT_STARTS_WITH($path, "target/") { RETURN true; }
-  IF CONTAINS($path, "/target/") { RETURN true; }
-  IF TEXT_STARTS_WITH($path, ".git/") { RETURN true; }
+  LET $norm: STRING = TEXT_REPLACE($path, "\\", "/");
+  FOR $seg: STRING IN ["target/", ".git/", ".docker-embed/", "legs/", "prebuilt-leg/", "prebuilt-containers/", ".oxdock-pre-build-artifact/"] {
+    IF TEXT_STARTS_WITH($norm, $seg) { RETURN true; }
+    IF CONTAINS($norm, "/{{ $seg }}") { RETURN true; }
+  }
   RETURN false;
 }
 
@@ -36,7 +43,8 @@ FUNC IS_PRUNED($path: STRING): BOOL {
 #   member, and neither is anything nested under it.
 FUNC MEMBER_DIRS(): LIST<STRING> {
   LET $root_doc: MAP<ANY> = LOAD_TOML("Cargo.toml");
-  LET $ws: MAP<ANY> = $root_doc.workspace;
+  LET $ws: MAP<ANY> = {};
+  IF HAS_KEY($root_doc, "workspace") { $ws = $root_doc.workspace; }
   LET $members: LIST<STRING> = ["."];
   IF HAS_KEY($ws, "members") { $members = $ws.members; }
   LET $member_dirs: LIST<STRING> = [];
@@ -88,7 +96,8 @@ FUNC NORMALIZE_DIR($dir: STRING): STRING {
 #   plain directory prefixes still match nested members.
 FUNC EXCLUDED_DIRS(): LIST<STRING> {
   LET $root_doc: MAP<ANY> = LOAD_TOML("Cargo.toml");
-  LET $ws: MAP<ANY> = $root_doc.workspace;
+  LET $ws: MAP<ANY> = {};
+  IF HAS_KEY($root_doc, "workspace") { $ws = $root_doc.workspace; }
   LET $excludes: LIST<STRING> = [];
   IF HAS_KEY($ws, "exclude") { $excludes = $ws.exclude; }
   LET $excluded_dirs: LIST<STRING> = [];

@@ -14,7 +14,8 @@
 #   python.version, python.build: the version / build
 #     fields in the Py313 embed_python! declaration in
 #     examples/python/src/main.rs.
-#   vite.dev_port: DEFAULT_DEV_PORT in the vite dev service.
+#   vite.dev_port: DEFAULT_DEV_PORT in the vite dev
+#     service's constants module.
 #   python.example_port: PORT in the python example app.
 # It also regenerates each crate template's values.json: the
 # crates are enumerated from [workspace] members in the root
@@ -104,14 +105,33 @@ LET $python_src: STRING = READ "examples/python/src/main.rs"
 LET $python_lines: LIST<STRING> = TEXT_SPLIT($python_src, "\n")
 LET $python_version: STRING = ""
 LET $python_build: STRING = ""
+# Scope extraction strictly to the `embed_python!` block
+# (the import and later test-module mentions must not
+# win, and the first match of each field inside the block
+# stands); stop once both fields are read.
+LET $in_embed: BOOL = false
 FOR $line: STRING IN $python_lines {
-  IF TEXT_MATCH($line, "version: \"") {
-    LET $csv: LIST<STRING> = TEXT_SPLIT($line, "\"")
-    $python_version = $csv.1
+  LET $trimmed_line: STRING = TEXT_TRIM($line)
+  IF TEXT_MATCH($line, "embed_python!") && !TEXT_STARTS_WITH($trimmed_line, "//") {
+    $in_embed = true
   }
-  IF TEXT_MATCH($line, "build: \"") {
-    LET $csvb: LIST<STRING> = TEXT_SPLIT($line, "\"")
-    $python_build = $csvb.1
+  IF $in_embed {
+    IF $python_version == "" && TEXT_MATCH($line, "version: \"") {
+      LET $vparts: LIST<STRING> = TEXT_SPLIT($line, "version: \"")
+      LET $vcsv: LIST<STRING> = TEXT_SPLIT($vparts.1, "\"")
+      $python_version = $vcsv.0
+    }
+    IF $python_build == "" && TEXT_MATCH($line, "build: \"") {
+      LET $bparts: LIST<STRING> = TEXT_SPLIT($line, "build: \"")
+      LET $bcsv: LIST<STRING> = TEXT_SPLIT($bparts.1, "\"")
+      $python_build = $bcsv.0
+    }
+    IF $python_version != "" && $python_build != "" {
+      BREAK
+    }
+    IF $trimmed_line == "}" {
+      $in_embed = false
+    }
   }
 }
 IF $python_version == "" {
@@ -135,7 +155,7 @@ IF $python_example_port == "" {
   FAIL "pre-render hook: PORT not found in python example app.py"
 }
 
-LET $vite_src: STRING = READ "crates/services/dev/vite-dev-service/src/lib.rs"
+LET $vite_src: STRING = READ "crates/services/dev/vite-dev-service/src/constants.rs"
 LET $vite_lines: LIST<STRING> = TEXT_SPLIT($vite_src, "\n")
 LET $vite_dev_port: STRING = ""
 FOR $vline: STRING IN $vite_lines {
@@ -147,7 +167,7 @@ FOR $vline: STRING IN $vite_lines {
   }
 }
 IF $vite_dev_port == "" {
-  FAIL "pre-render hook: DEFAULT_DEV_PORT not found in vite-dev-service src/lib.rs"
+  FAIL "pre-render hook: DEFAULT_DEV_PORT not found in vite-dev-service src/constants.rs"
 }
 
 LET $render_ver: STRING = RUN ["oxdock-render", "--version"]

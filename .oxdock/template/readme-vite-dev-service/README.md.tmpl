@@ -47,11 +47,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let endpoints = docker_embed_shared::endpoints::bind_mappings(&[
         docker_embed_shared::endpoints::EndpointMapping::parse_publish("0:web")?,
     ])?;
+    let web = docker_embed_shared::endpoints::ExposedEndpoint::named(3000, "web");
     let _dev = start(&ViteDevConfig::new(
         env!("CARGO_PKG_NAME"),
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")),
         std::path::Path::new("embedded-app"),
         &endpoints,
+        &web,
     ))?;
     Ok(())
 }
