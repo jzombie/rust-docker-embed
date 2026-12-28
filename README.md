@@ -107,6 +107,8 @@ cargo run -p docker-embed-minimal-example
 # embedded: dist/hello.txt
 # embedded: dist/sub/data.txt
 # hello.txt: hello from docker (embedded at compile time)
+
+# sub/data.txt: generic docker artifact
 ```
 
 ## Serve it over HTTP (optional)
@@ -218,7 +220,7 @@ Details:
 ## Tests
 
 ```sh
-cargo test --workspace # unit tests + e2e fixture (skips without Docker)
+cargo test --workspace # unit tests (e2e fixture is ignored locally; CI runs it on Linux)
 ```
 
 ## Contributing
