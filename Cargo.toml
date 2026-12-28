@@ -5,7 +5,7 @@ version.workspace = true
 edition.workspace = true
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/jzombie/rust-docker-embed"
-description = "Build a generic Dockerfile at compile time and embed its exported artifact tree into a Rust binary, via OxDock"
+description = "Embed what Docker builds in your Cargo toolchain: build a Dockerfile at compile time, connect its output to embedded services, and ditch Docker at runtime."
 keywords = ["docker", "embed", "assets", "static-files", "compile-time"]
 categories = ["virtualization", "development-tools"]
 [workspace]
