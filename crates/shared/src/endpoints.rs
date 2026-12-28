@@ -665,6 +665,12 @@ mod tests {
         std::thread::spawn(move || {
             for _ in 0..2 {
                 let (mut stream, _) = upstream.accept().expect("upstream accept");
+                // Read the request before responding and
+                // closing: closing with unread received data
+                // sends RST, which on Windows can discard the
+                // response already buffered at the client.
+                let mut buf = [0u8; 64];
+                let _ = stream.read(&mut buf);
                 let _ = stream.write_all(b"ok");
             }
         });

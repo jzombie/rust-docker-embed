@@ -46,6 +46,8 @@ use docker_embed_extras::oxdock::{
 
 pub use docker_embed_extras::oxdock::SpawnedExec;
 
+use docker_embed_extras::line_ending::LineEnding;
+
 pub use docker_embed_python_interpreter_service_macros::embed_python;
 
 #[cfg(test)]
@@ -87,9 +89,15 @@ pub fn prepare_python_container() -> io::Result<PathBuf> {
     .to_path_buf();
     let dest_dir = manifest_dir.join("container-python");
     let dest = dest_dir.join("Dockerfile");
-    if fs::read(&dest).ok().as_deref() != Some(CONTAINER_DOCKERFILE.as_bytes()) {
+    // LF-normalize via line-ending: the generated file is
+    // a fingerprint input, so a CRLF checkout (or a CRLF
+    // file left by an older helper version) must not
+    // change it away from the LF canonical content every
+    // platform's staging was built or vendored with.
+    let canonical: Vec<u8> = LineEnding::normalize(CONTAINER_DOCKERFILE).into_bytes();
+    if fs::read(&dest).ok().as_deref() != Some(canonical.as_slice()) {
         fs::create_dir_all(&dest_dir)?;
-        fs::write(&dest, CONTAINER_DOCKERFILE)?;
+        fs::write(&dest, &canonical)?;
     }
     docker_embed::watch(&dest_dir);
     let _ = publish_python_triple();

@@ -32,7 +32,7 @@ Nothing is enabled by default. Turn on only what you use:
 | `muxio-ws` | axum, tokio, the Muxio server crates | muxio-ws-service |
 | `muxio-rpc-service` | muxio-rpc-service, bitcode | shared RPC contracts |
 | `muxio-wasm` | `muxio-rpc-service` + the WASM client crates | browser-side Muxio clients |
-| `python` | tar, flate2 | python-interpreter-service (tests) |
+| `python` | tar, flate2, line-ending | python-interpreter-service |
 | `cli` | clap | example binaries' `--help` handling |
 | `chrono` | chrono | example binaries |
 | `open` | open | chat example (opens your browser) |
