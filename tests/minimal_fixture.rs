@@ -9,7 +9,9 @@
 //! inheritance does not apply outside the workspace. The cargo
 //! target dir stays the fixture's own, reusing dependency
 //! builds. Requires a Linux Docker daemon answering
-//! `docker info`; fails rather than skips without one.
+//! `docker info`; ignored by default so plain `cargo test`
+//! succeeds on non-Linux/Dockerless machines (CI passes
+//! `--include-ignored` on Linux only).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -193,6 +195,7 @@ fn run_fixture(crate_dir: &Path, target_dir: &Path) -> String {
 }
 
 #[test]
+#[ignore = "requires Linux Docker daemon"]
 fn minimal_fixture_rebuilds_when_context_file_changes() {
     assert!(
         docker_daemon_available(),
@@ -231,7 +234,7 @@ fn minimal_fixture_rebuilds_when_context_file_changes() {
 
     // Edit inside the staged context: fingerprint must rebuild
     // instead of serving the stale embedded copy.
-    let hello_path = staged.join("container/hello.txt");
+    let hello_path = staged.join("embedded-app/hello.txt");
     fs::write(&hello_path, "hello from docker ROUND TWO\n").expect("rewrite hello.txt");
     let second = run_fixture(&staged, &target_dir);
     assert!(

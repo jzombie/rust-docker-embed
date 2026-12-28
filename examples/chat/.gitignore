@@ -1,6 +1,6 @@
 /.docker-embed
-/container/frontend/node_modules
-/container/frontend/dist
-/container/frontend/src/wasm
-/container/wasm-client/target
+/embedded-app/frontend/node_modules
+/embedded-app/frontend/dist
+/embedded-app/frontend/src/wasm
+/embedded-app/wasm-client/target
 /target

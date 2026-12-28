@@ -15,7 +15,7 @@ mode.
 ```sh
 cargo run -p docker-embed-vite-react-example            # debug: live dev server, hot reload
 cargo run -p docker-embed-vite-react-example --release  # release: embedded app
-cargo run -p docker-embed-vite-react-example -- --port 8080
+cargo run -p docker-embed-vite-react-example -- -p 8080:3000
 ```
 
 Open http://127.0.0.1:3000 either way.
@@ -24,7 +24,7 @@ Open http://127.0.0.1:3000 either way.
 
 - **Debug** (`cargo run`): nothing is embedded. Your binary
   builds and starts the Vite dev server directly in a Docker
-  container (your `container/` sources mounted in, so edits
+  container (your `embedded-app/` sources mounted in, so edits
   reload in the browser instantly, hot-reload included), then
   proxies to it on port 3000. Ctrl-C stops everything.
 - **Release** (`cargo run --release`): Docker builds the app at
@@ -34,21 +34,24 @@ Open http://127.0.0.1:3000 either way.
 
 First builds need Docker running and network access (base image
 plus `npm ci`); later builds reuse caches, and rebuilds only
-re-run when files under `container/` changed.
+re-run when files under `embedded-app/` changed.
 
 ## Layout
 
 ```
-container/        the app: Dockerfile, Vite/React sources, public/
+embedded-app/        the app: Dockerfile, Vite/React sources, public/
 src/main.rs       embeds the app (release) / proxies to the dev server (debug)
-build.rs          watches container/ so edits trigger rebuilds
+build.rs          watches embedded-app/ so edits trigger rebuilds
 ```
 
 The serving and dev-container pieces are shared crates, so this
 example stays small: [`docker-embed-tiny-http-service`](../../crates/services/embedded/tiny-http-service/README.md)
 serves and proxies, [`docker-embed-vite-dev-service`](../../crates/services/dev/vite-dev-service/README.md)
-runs the dev container. `--dev-port` overrides the host port the
-dev server is published on in debug mode.
+runs the dev container. Port flags are the shared
+`-p`/`--listen` interface (`docker_embed::endpoints`):
+with none, the binary binds 127.0.0.1:3000. In debug mode
+the dev container is published on a reserved internal
+port behind that public port (no flag).
 
 ## License
 

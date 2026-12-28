@@ -84,7 +84,7 @@ function App() {
         Built by Vite <em>inside Docker</em> during <code>cargo build</code>,
         embedded by <code>docker_embed!</code>, and talking Muxio RPC to the
         Rust service in the same binary. Edit{' '}
-        <code>container/frontend/src/</code> and run{' '}
+        <code>embedded-app/frontend/src/</code> and run{' '}
         <code>cargo run</code> (a debug build) to see changes live-reload.
       </p>
     </>

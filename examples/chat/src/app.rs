@@ -1,11 +1,12 @@
 use clap::Parser;
+use docker_embed::endpoints::{ExposedEndpoint, browser_url};
 use docker_embed_extras::axum::{Router, routing::get};
 use docker_embed_extras::clap;
 use docker_embed_extras::open;
 
 use crate::{
     assets,
-    cli::Opts,
+    cli::{DEFAULT_HOST, DEFAULT_PORT, Opts},
     dev,
     handlers::{RPC_PATH, rpc_websocket},
 };
@@ -28,11 +29,53 @@ pub fn run() -> std::process::ExitCode {
         return std::process::ExitCode::SUCCESS;
     }
 
+    // Runner binds the public sockets before anything is
+    // advertised (fail fast on EADDRINUSE and on any inner
+    // this binary does not expose); serving then happens on
+    // the claimed web listeners, not a re-bind. Every
+    // publish to `web` serves; a `dev` publish (debug only)
+    // is proxied to Vite by vite-dev-service.
+    let default_listen: std::net::SocketAddr = format!("{DEFAULT_HOST}:{DEFAULT_PORT}")
+        .parse()
+        .expect("default listen address");
+    let web = ExposedEndpoint::named(DEFAULT_PORT, "web");
+    let mut exposed = vec![web.clone()];
+    if DEV {
+        exposed.push(ExposedEndpoint::named(
+            docker_embed_vite_dev_service::DEFAULT_DEV_PORT,
+            "dev",
+        ));
+    }
+    let bound = match opts
+        .endpoints
+        .bind_exposed_with_default_for(&exposed, &web, default_listen)
+    {
+        Ok(bound) => bound,
+        Err(err) => {
+            eprintln!("error: failed to bind endpoint mapping: {err}");
+            return std::process::ExitCode::FAILURE;
+        }
+    };
+    let addr = match bound.addr_for(&web) {
+        Some(addr) => addr,
+        None => {
+            eprintln!("error: no web endpoint was bound");
+            return std::process::ExitCode::FAILURE;
+        }
+    };
+    let listeners = match bound.listeners_for(&web) {
+        Ok(listeners) => listeners,
+        Err(err) => {
+            eprintln!("error: failed to claim bound listener: {err}");
+            return std::process::ExitCode::FAILURE;
+        }
+    };
+
     // Dev mode: bring the Dockerized Vite dev server up before we
     // advertise the URL. It lives until `run` returns (its Drop
     // removes the container); Ctrl-C goes to the whole foreground
     // process group, container included.
-    let _dev_server = match dev::start_dev_server(&opts) {
+    let _dev_server = match dev::start_dev_server(&bound, &web) {
         Ok(server) => server,
         Err(message) => {
             eprintln!("error: {message}");
@@ -40,14 +83,18 @@ pub fn run() -> std::process::ExitCode {
         }
     };
 
-    let url = format!("http://{}:{}", opts.host, opts.port);
+    let dev_port = _dev_server
+        .as_ref()
+        .map_or(0, docker_embed_vite_dev_service::ViteDevServer::dev_port);
+    // Wildcard binds (0.0.0.0/[::]) are not routable in a
+    // browser; normalize to loopback for display/opening.
+    let url = browser_url(addr);
     if DEV {
         println!(
             "Dev mode: proxying {url} to the Vite dev server at \
-             127.0.0.1:{} (live reload on)",
-            opts.dev_port
+             127.0.0.1:{dev_port} (live reload on)"
         );
-        println!("Edit files under container/frontend/ and watch the browser update.");
+        println!("Edit files under embedded-app/frontend/ and watch the browser update.");
     } else {
         println!("Serving the embedded Vite app at {url}");
     }
@@ -59,7 +106,10 @@ pub fn run() -> std::process::ExitCode {
         eprintln!("warning: could not open a browser ({err}); visit {url}");
     }
 
-    match docker_embed_tiny_http_service::serve_router(&opts.host, opts.port, app_router(&opts)) {
+    match docker_embed_tiny_http_service::serve_router_on_all(
+        listeners,
+        app_router(&opts, dev_port),
+    ) {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(err) => {
             eprintln!("error: {err}");
@@ -73,8 +123,8 @@ pub fn run() -> std::process::ExitCode {
 /// router (release) or the Vite proxy fallback (debug). Explicit
 /// routes win over fallbacks in axum, so `/rpc` is never proxied
 /// or asset-served.
-#[allow(unused_variables)] // release branch ignores opts
-fn app_router(opts: &Opts) -> Router {
+#[allow(unused_variables)] // release branch ignores both parameters
+fn app_router(opts: &Opts, dev_port: u16) -> Router {
     let app = Router::new().route(RPC_PATH, get(rpc_websocket));
 
     #[cfg(not(debug_assertions))]
@@ -87,7 +137,7 @@ fn app_router(opts: &Opts) -> Router {
     {
         app.merge(docker_embed_tiny_http_service::proxy_router(
             "127.0.0.1",
-            opts.dev_port,
+            dev_port,
         ))
     }
 }

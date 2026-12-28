@@ -523,6 +523,7 @@ dependencies = [
  "futures-executor",
  "futures-util",
  "js-sys",
+ "line-ending",
  "mime_guess",
  "muxio-rpc-service",
  "muxio-rpc-service-caller",
@@ -572,6 +573,7 @@ name = "docker-embed-python-example"
 version = "0.1.0-alpha"
 dependencies = [
  "docker-embed",
+ "docker-embed-extras",
  "docker-embed-python-interpreter-service",
 ]
 
@@ -611,6 +613,7 @@ name = "docker-embed-vite-dev-service"
 version = "0.1.0-alpha"
 dependencies = [
  "docker-embed-extras",
+ "docker-embed-shared",
  "oxdock",
 ]
 

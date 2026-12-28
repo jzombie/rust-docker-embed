@@ -9,15 +9,15 @@ include = [
     "src/**/*",
     "build.rs",
     "README.md",
-    "container/*",
-    "container/**/*",
+    "embedded-app/*",
+    "embedded-app/**/*",
     "container-artifacts/*",
     "container-artifacts/**/*",
 ]
 publish.workspace = true
 
 [dependencies]
-docker-embed.workspace = true
+docker-embed = { workspace = true, features = ["net", "net-cli"] }
 docker-embed-chat-example-service-definition.workspace = true
 docker-embed-extras = { workspace = true, features = ["tiny-http", "proxy", "vite-dev", "muxio-ws", "cli", "chrono", "open"] }
 docker-embed-muxio-ws-service.workspace = true

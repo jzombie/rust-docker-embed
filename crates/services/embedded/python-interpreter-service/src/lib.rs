@@ -6,8 +6,8 @@
 //! and spawns it natively. Which Python version gets
 //! compiled into a binary is the caller's decision: declare
 //! it with [`embed_python`] in your own crate (name,
-//! version, build, optional packages) and hand the asset
-//! struct type to [`PythonInterpreter::instantiate`].
+//! version, build, optional packages and sha256) and hand
+//! the asset struct type to [`PythonInterpreter::instantiate`].
 //! Third-party wheels bundle through the macro's
 //! `packages` list (standard requirement strings, resolved
 //! per target triple at build time). To customize the
@@ -46,15 +46,20 @@ use docker_embed_extras::oxdock::{
 
 pub use docker_embed_extras::oxdock::SpawnedExec;
 
+use docker_embed_extras::line_ending::LineEnding;
+
 pub use docker_embed_python_interpreter_service_macros::embed_python;
+
+/// Crate-wide constants (the supported-triples allowlist
+/// among them): see the module for the full list.
+pub mod constants;
+
+pub use constants::SUPPORTED_PYTHON_TRIPLES;
+
+use constants::CONTAINER_DOCKERFILE;
 
 #[cfg(test)]
 use docker_embed_extras::{flate2, tar};
-
-/// The canonical parameterized Python container file,
-/// embedded so caller build scripts can materialize it
-/// without a workspace checkout path.
-const CONTAINER_DOCKERFILE: &str = include_str!("../container/Dockerfile");
 
 /// Prepare the caller's local Python Docker context and
 /// asset-triple environment for a `docker_embed!`
@@ -62,12 +67,16 @@ const CONTAINER_DOCKERFILE: &str = include_str!("../container/Dockerfile");
 ///
 /// Call this from your `build.rs` (build-depending on this
 /// crate). It:
-/// - writes this crate's `container/Dockerfile` to
+/// - writes this crate's `embedded-app/Dockerfile` to
 ///   `container-python/Dockerfile` in your crate root,
-///   rewriting only when the content changed, and emits the
+///   rewriting only when the content changed, removes any
+///   other entries in `container-python/`, and emits the
 ///   rerun directives that refresh it when it does;
-/// - watches `container-python/` via
-///   `docker_embed::watch`;
+/// - watches both `container-python/Dockerfile` (in-place
+///   edits) and `container-python/` (new files) via
+///   `docker_embed::watch`; Cargo's directory watch tracks
+///   the directory entry, not in-place file edits, so the
+///   file watch is what re-runs this script on edits;
 /// - publishes `OXDOCK_PYTHON_TRIPLE` from `TARGET` for
 ///   `{{ env:OXDOCK_PYTHON_TRIPLE }}` templates (via
 ///   [`publish_python_triple`]).
@@ -75,7 +84,7 @@ const CONTAINER_DOCKERFILE: &str = include_str!("../container/Dockerfile");
 /// The generated `container-python/Dockerfile` is managed
 /// by this helper: edits there are overwritten on the next
 /// build-script run. To customize the build steps, check
-/// in your own container directory and call
+/// in your own embedded-app directory and call
 /// `docker_embed::watch` on it plus
 /// [`publish_python_triple`] instead.
 ///
@@ -86,14 +95,42 @@ pub fn prepare_python_container() -> io::Result<PathBuf> {
     )
     .to_path_buf();
     let dest_dir = manifest_dir.join("container-python");
-    let dest = dest_dir.join("Dockerfile");
-    if fs::read(&dest).ok().as_deref() != Some(CONTAINER_DOCKERFILE.as_bytes()) {
-        fs::create_dir_all(&dest_dir)?;
-        fs::write(&dest, CONTAINER_DOCKERFILE)?;
-    }
+    let dest = materialize_python_container(&dest_dir)?;
+    docker_embed::watch(&dest);
     docker_embed::watch(&dest_dir);
     let _ = publish_python_triple();
     Ok(dest_dir)
+}
+
+/// Write the canonical Dockerfile into `dest_dir` and
+/// remove every other entry there. Returns the
+/// Dockerfile path. LF-normalized: the generated file
+/// is a fingerprint input, so a CRLF checkout (or a
+/// CRLF file left by an older helper version) must not
+/// change it away from the LF canonical content every
+/// platform's staging was built or vendored with. The
+/// managed context holds exactly one file: stray
+/// entries would pollute the Docker context fingerprint.
+fn materialize_python_container(dest_dir: &Path) -> io::Result<PathBuf> {
+    let dest = dest_dir.join("Dockerfile");
+    let canonical: Vec<u8> = LineEnding::normalize(CONTAINER_DOCKERFILE).into_bytes();
+    if fs::read(&dest).ok().as_deref() != Some(canonical.as_slice()) {
+        fs::create_dir_all(dest_dir)?;
+        fs::write(&dest, &canonical)?;
+    }
+    if let Ok(entries) = fs::read_dir(dest_dir) {
+        for entry in entries.flatten() {
+            if entry.file_name() != "Dockerfile" {
+                let path = entry.path();
+                if path.is_dir() {
+                    let _ = fs::remove_dir_all(&path);
+                } else {
+                    let _ = fs::remove_file(&path);
+                }
+            }
+        }
+    }
+    Ok(dest)
 }
 
 /// Publish `OXDOCK_PYTHON_TRIPLE` for
@@ -101,7 +138,7 @@ pub fn prepare_python_container() -> io::Result<PathBuf> {
 /// the published triple.
 ///
 /// Call this from your `build.rs` (build-depending on this
-/// crate) when you check in your own container directory
+/// crate) when you check in your own embedded-app directory
 /// instead of using [`prepare_python_container`]'s managed
 /// one: watch that directory with `docker_embed::watch`,
 /// then publish the triple here. The triple is `TARGET`
@@ -113,13 +150,40 @@ pub fn publish_python_triple() -> String {
         !target.is_empty(),
         "TARGET must be a non-empty target triple"
     );
-    let triple = match target.strip_suffix("-pc-windows-gnu") {
-        Some(prefix) => format!("{prefix}-pc-windows-msvc"),
-        None => target,
-    };
+    let triple = map_python_triple(&target);
+    // Fail in `build.rs`, not late inside the container
+    // `curl`, when no python-build-standalone asset exists
+    // for the (mapped) triple.
+    if let Err(err) = validate_python_triple(&triple, &target) {
+        panic!("{err}");
+    }
     println!("cargo:rustc-env=OXDOCK_PYTHON_TRIPLE={triple}");
-    println!("cargo:rerun-if-env-changed=OXDOCK_PYTHON_TRIPLE");
     triple
+}
+
+/// Map a cargo `TARGET` triple to its
+/// python-build-standalone asset triple: windows-gnu
+/// targets use the windows-msvc asset; every other
+/// target is its own asset triple.
+fn map_python_triple(target: &str) -> String {
+    match target.strip_suffix("-pc-windows-gnu") {
+        Some(prefix) => format!("{prefix}-pc-windows-msvc"),
+        None => target.to_string(),
+    }
+}
+
+/// Check a mapped triple against the supported
+/// allowlist, naming the original `TARGET` and the
+/// supported set on failure.
+fn validate_python_triple(triple: &str, target: &str) -> Result<(), String> {
+    if SUPPORTED_PYTHON_TRIPLES.contains(&triple) {
+        return Ok(());
+    }
+    Err(format!(
+        "unsupported Python target triple `{triple}` (from TARGET `{target}`); \
+         supported triples: {}",
+        SUPPORTED_PYTHON_TRIPLES.join(", ")
+    ))
 }
 
 /// An extracted Python interpreter tree in a temp directory, deleted
@@ -131,6 +195,25 @@ pub struct PythonInterpreter {
     /// The extracted install tree (`staging/tree`), for
     /// `PYTHONHOME` and script placement.
     root: PathBuf,
+}
+
+/// The not-yet-shown tail of a freshly read capture
+/// snapshot, advancing `shown` to the snapshot's end.
+/// `shown` offsets into the *previous* snapshot, whose
+/// lossy decoding can shift once a multi-byte character
+/// split across flushes resolves (replacement characters
+/// are 3 bytes each, the true encoding may be shorter):
+/// floor to a char boundary and realign on shrink instead
+/// of slicing at a stale offset (which can panic).
+fn fresh_tail<'a>(text: &'a str, shown: &mut usize) -> &'a str {
+    if text.len() <= *shown {
+        *shown = text.len();
+        return "";
+    }
+    let start = text.floor_char_boundary(*shown);
+    let tail = &text[start..];
+    *shown = text.len();
+    tail
 }
 
 impl PythonInterpreter {
@@ -161,7 +244,7 @@ impl PythonInterpreter {
     /// symlink targets). A failed extraction cleans up after
     /// itself. Only instantiate tarballs from trusted builds
     /// (for example your own `docker_embed!` declaration
-    /// against this crate's `container/Dockerfile`, which
+    /// against this crate's `embedded-app/Dockerfile`, which
     /// repacks a python-build-standalone distribution without
     /// its top-level directory), and every call unpacks a
     /// fresh, isolated tree. Locating the interpreter
@@ -199,12 +282,12 @@ impl PythonInterpreter {
         use std::io::Write as _;
         let mut shown = 0usize;
         loop {
-            if let Ok(text) = extraction.stderr_string()
-                && text.len() > shown
-            {
-                eprint!("{}", &text[shown..]);
-                let _ = std::io::stderr().flush();
-                shown = text.len();
+            if let Ok(text) = extraction.stderr_string() {
+                let tail = fresh_tail(&text, &mut shown);
+                if !tail.is_empty() {
+                    eprint!("{tail}");
+                    let _ = std::io::stderr().flush();
+                }
             }
             if extraction.try_wait().is_some() {
                 break;
@@ -212,10 +295,11 @@ impl PythonInterpreter {
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
         let mut output = extraction.wait();
-        if let Ok(text) = output.stderr_string()
-            && text.len() > shown
-        {
-            eprint!("{}", &text[shown..]);
+        if let Ok(text) = output.stderr_string() {
+            let tail = fresh_tail(&text, &mut shown);
+            if !tail.is_empty() {
+                eprint!("{tail}");
+            }
         }
         if output.exit_code != 0 {
             let code = output.exit_code;
@@ -448,8 +532,103 @@ mod tests {
     }
 
     #[test]
+    fn fresh_tail_survives_boundary_shifts() {
+        let mut shown = 0usize;
+        assert_eq!(fresh_tail("hello", &mut shown), "hello");
+        let mut shown = 2usize; // inside "é" (bytes 1..3)
+        assert_eq!(fresh_tail("aé b", &mut shown), "é b");
+        let mut shown = 10usize; // snapshot shrank
+        assert_eq!(fresh_tail("ab", &mut shown), "");
+        assert_eq!(fresh_tail("abcd", &mut shown), "cd");
+    }
+
+    #[test]
     fn instantiate_rejects_parent_escaping_entries() {
         let tarball = raw_tar_gz(&[("../evil", b"x"), ("bin/python", b"fake")]);
         assert!(PythonInterpreter::from_tarball(&tarball).is_err());
+    }
+
+    #[test]
+    fn python_triple_mapping_and_allowlist() {
+        // windows-gnu maps to the windows-msvc asset;
+        // every other target passes through unchanged.
+        assert_eq!(
+            map_python_triple("x86_64-pc-windows-gnu"),
+            "x86_64-pc-windows-msvc"
+        );
+        assert_eq!(
+            map_python_triple("aarch64-pc-windows-gnu"),
+            "aarch64-pc-windows-msvc"
+        );
+        assert_eq!(
+            map_python_triple("aarch64-apple-darwin"),
+            "aarch64-apple-darwin"
+        );
+        assert_eq!(
+            map_python_triple("x86_64-unknown-linux-gnu"),
+            "x86_64-unknown-linux-gnu"
+        );
+
+        // Every supported triple validates, including
+        // the mapped windows-msvc assets.
+        for triple in SUPPORTED_PYTHON_TRIPLES {
+            assert!(
+                validate_python_triple(triple, triple).is_ok(),
+                "{triple} must be supported"
+            );
+        }
+        assert!(validate_python_triple("x86_64-pc-windows-msvc", "x86_64-pc-windows-gnu").is_ok());
+
+        // Unknown and empty triples are rejected, and
+        // the error names the triple, its TARGET, and
+        // the supported set.
+        let err = validate_python_triple("riscv64-unknown-linux-gnu", "riscv64-unknown-linux-gnu")
+            .expect_err("unsupported triple must be rejected");
+        assert!(err.contains("riscv64-unknown-linux-gnu"), "error: {err}");
+        assert!(
+            err.contains("x86_64-unknown-linux-gnu"),
+            "error lists supported triples: {err}"
+        );
+        assert!(validate_python_triple("", "").is_err());
+    }
+
+    #[test]
+    fn materialize_python_container_writes_canonical_and_removes_strays() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static COUNTER: AtomicUsize = AtomicUsize::new(0);
+        let dest_dir = std::env::temp_dir().join(format!(
+            "docker-embed-python-container-test-{}-{}",
+            std::process::id(),
+            COUNTER.fetch_add(1, Ordering::SeqCst)
+        ));
+        let _ = fs::remove_dir_all(&dest_dir);
+        // Pre-existing damage: a CRLF Dockerfile, a
+        // stray file, and a stray directory tree.
+        fs::create_dir_all(dest_dir.join("junk/nested")).expect("create stray dir");
+        fs::write(dest_dir.join("Dockerfile"), b"stale\r\ncontent\r\n").expect("write stale");
+        fs::write(dest_dir.join("stray.txt"), b"stray").expect("write stray");
+        fs::write(dest_dir.join("junk/nested/inner.txt"), b"inner").expect("write inner");
+
+        let dest = materialize_python_container(&dest_dir).expect("materialize");
+        assert_eq!(dest, dest_dir.join("Dockerfile"));
+
+        let written = fs::read(&dest).expect("read materialized Dockerfile");
+        let canonical: Vec<u8> = LineEnding::normalize(CONTAINER_DOCKERFILE).into_bytes();
+        assert_eq!(written, canonical, "Dockerfile must be LF-canonical");
+        assert!(!written.contains(&b'\r'), "no CR bytes may remain");
+
+        let mut names: Vec<std::ffi::OsString> = fs::read_dir(&dest_dir)
+            .expect("read dest dir")
+            .flatten()
+            .map(|entry| entry.file_name())
+            .collect();
+        names.sort();
+        assert_eq!(names, vec![std::ffi::OsString::from("Dockerfile")]);
+
+        // Idempotent: a second run leaves the same file.
+        materialize_python_container(&dest_dir).expect("materialize again");
+        assert_eq!(fs::read(&dest).expect("re-read"), canonical);
+
+        let _ = fs::remove_dir_all(&dest_dir);
     }
 }

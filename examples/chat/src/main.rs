@@ -13,15 +13,15 @@
 //! - Debug (`cargo run`): nothing is embedded and Docker does not
 //!   build at compile time. The binary builds and runs the Vite
 //!   dev server in a Docker container directly (live
-//!   `container/frontend` sources bind-mounted) and proxies its
+//!   `embedded-app/frontend` sources bind-mounted) and proxies its
 //!   own port to it, HMR WebSocket included, while still answering
-//!   `/rpc` itself. Edits under `container/frontend/` hot-reload
+//!   `/rpc` itself. Edits under `embedded-app/frontend/` hot-reload
 //!   with no restart and no host Node.js, and the chat keeps
 //!   working throughout: this is the loop for developing the
 //!   frontend against the real Rust service.
 //!
 //! Caching (release): OxDock fingerprints the build context, so
-//! editing anything under `container/` re-runs the Docker build
+//! editing anything under `embedded-app/` re-runs the Docker build
 //! on the next `cargo build`, while an unchanged tree skips Docker
 //! and reuses `container-artifacts/`.
 //!

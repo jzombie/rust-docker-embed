@@ -5,15 +5,16 @@
 //! release builds serve embedded assets, debug builds call [`start`] to
 //! build and run the app's Dockerfile `build` stage directly with Docker,
 //! then serve `docker-embed-tiny-http-service`'s proxy fallback
-//! (`proxy_router("127.0.0.1", dev_port)`, feature `proxy`) merged under
-//! their own routes so HTTP and HMR WebSocket traffic proxy to Vite
+//! (`proxy_router("127.0.0.1", server.dev_port())`, feature
+//! `proxy`) merged under their own routes so HTTP and HMR
+//! WebSocket traffic proxy to Vite
 //! while explicit routes (for example `/rpc`) stay local. No Compose
 //! file and no separately started Vite process: the binary manages the
 //! container for exactly as long as it runs. This crate owns only the
 //! container lifecycle; all HTTP serving stays with tiny-http-service.
 //!
 //! The convention is deliberately small: the Dockerfile is
-//! `<manifest_dir>/container/Dockerfile`, its `build` stage has the app in
+//! `<manifest_dir>/embedded-app/Dockerfile`, its `build` stage has the app in
 //! `/app`, `npm run dev` starts Vite, and the frontend directory is
 //! bind-mounted over `/app` for live reload.
 //!
@@ -33,11 +34,13 @@ use std::{
 };
 
 use docker_embed_extras::oxdock::{GuardedPath, SpawnedExec, oxdock_exec, oxdock_spawn};
+use docker_embed_shared::endpoints::{BoundEndpoints, ExposedEndpoint, ephemeral_loopback_port};
 
-/// Default dev port: Vite listens on this inside the container, and
-/// it is the default host port it is published on
-/// (`ViteDevConfig::dev_port` overrides the host side).
-pub const DEFAULT_DEV_PORT: u16 = 5173;
+/// Crate-wide constants (the default dev port among
+/// them): see the module for the full list.
+pub mod constants;
+
+pub use constants::DEFAULT_DEV_PORT;
 
 /// Configuration for [`start`].
 ///
@@ -52,13 +55,24 @@ pub struct ViteDevConfig<'a> {
     /// site).
     pub manifest_dir: &'a Path,
     /// Frontend directory relative to `manifest_dir`, bind-mounted at
-    /// `/app` (for example `container` or `container/frontend`).
+    /// `/app` (for example `container` or `embedded-app/frontend`).
     pub frontend_dir: &'a Path,
-    /// Public port the caller serves on; Vite's HMR client is pointed back
-    /// here so upgrades arrive through the caller's proxy.
-    pub public_port: u16,
-    /// Host port published for the Vite container.
-    pub dev_port: u16,
+    /// The runner's bound endpoints, borrowed from the
+    /// caller (who binds them before calling [`start`]).
+    /// Any endpoint bound for the dev inner (`5173`/`dev`)
+    /// is additionally proxied straight to Vite once it
+    /// is up.
+    pub endpoints: &'a BoundEndpoints,
+    /// The caller's public `web` endpoint (one of the
+    /// exposed set it bound `endpoints` against). Its
+    /// bound port (resolved via
+    /// `endpoints.addr_for(web)`) is the public port
+    /// Vite's HMR client is pointed back at, so upgrades
+    /// arrive through the caller's proxy. Resolved by
+    /// endpoint identity, never by position: a `-p
+    /// 5174:dev` mapping listed first must not be mistaken
+    /// for the public web listener.
+    pub web: &'a ExposedEndpoint,
     /// Optional extra `--build-context name=path`; `path` is resolved
     /// relative to `manifest_dir`.
     pub build_context: Option<(&'a str, &'a Path)>,
@@ -73,15 +87,15 @@ impl<'a> ViteDevConfig<'a> {
         name: &'a str,
         manifest_dir: &'a Path,
         frontend_dir: &'a Path,
-        public_port: u16,
-        dev_port: u16,
+        endpoints: &'a BoundEndpoints,
+        web: &'a ExposedEndpoint,
     ) -> Self {
         ViteDevConfig {
             name,
             manifest_dir,
             frontend_dir,
-            public_port,
-            dev_port,
+            endpoints,
+            web,
             build_context: None,
             tmpfs: &[],
             prepare: None,
@@ -95,18 +109,47 @@ pub struct ViteDevServer {
     container: String,
     manifest_dir: PathBuf,
     server: Option<SpawnedExec>,
+    dev_port: u16,
+}
+
+impl ViteDevServer {
+    /// Host loopback port the container is published on:
+    /// proxy to `127.0.0.1:dev_port()` (this crate's
+    /// reserved internal port).
+    pub fn dev_port(&self) -> u16 {
+        self.dev_port
+    }
+}
+
+/// Public port Vite's HMR client is pointed back at: the
+/// bound port of the caller's `web` endpoint. Fails when
+/// no mapping targeted `web`.
+fn public_port(endpoints: &BoundEndpoints, web: &ExposedEndpoint) -> Result<u16, String> {
+    endpoints
+        .addr_for(web)
+        .map(|addr| addr.port())
+        .ok_or_else(|| {
+            "vite-dev-service needs a bound endpoint for the public web listener \
+         (no web endpoint was bound)"
+                .to_string()
+        })
 }
 
 /// Build the image and start its Vite dev server in a container.
 pub fn start(config: &ViteDevConfig) -> Result<ViteDevServer, String> {
-    if config.dev_port == config.public_port {
-        return Err(format!(
-            "dev port {} collides with the public port; pick a different dev port",
-            config.dev_port
-        ));
-    }
+    // The public port comes from the runner's already-bound
+    // endpoints, so it cannot collide with the internal dev
+    // port reserved below: that reservation never hands out
+    // a port still bound by the runner. No caller-supplied
+    // port numbers, no collision check. Resolved for the
+    // caller's `web` endpoint specifically, never the
+    // first bound endpoint, which a `-p 5174:dev` mapping
+    // listed ahead of the web publish would otherwise win.
+    let public_port = public_port(config.endpoints, config.web)?;
+    let dev_port = ephemeral_loopback_port()
+        .map_err(|err| format!("failed to reserve an internal dev port: {err}"))?;
 
-    let context_dir = config.manifest_dir.join("container");
+    let context_dir = config.manifest_dir.join("embedded-app");
     let frontend_dir = config.manifest_dir.join(config.frontend_dir);
     if !context_dir.join("Dockerfile").is_file() || !frontend_dir.is_dir() {
         return Err(format!(
@@ -131,8 +174,8 @@ pub fn start(config: &ViteDevConfig) -> Result<ViteDevServer, String> {
         format!("--context={}", context_dir.display()),
         format!("--image={image}"),
         format!("--container={container}"),
-        format!("--dev_port={}", config.dev_port),
-        format!("--public_port={}", config.public_port),
+        format!("--dev_port={dev_port}"),
+        format!("--public_port={public_port}"),
         format!("--vite_port={DEFAULT_DEV_PORT}"),
         format!("--frontend={}", frontend_dir.display()),
         format!("--build_context={build_context}"),
@@ -222,13 +265,12 @@ pub fn start(config: &ViteDevConfig) -> Result<ViteDevServer, String> {
                 server.stderr_string().unwrap_or_default()
             ));
         }
-        if dev_server_responds(config.dev_port) {
+        if dev_server_responds(dev_port) {
             break Ok(());
         }
         if Instant::now() >= deadline {
             break Err(format!(
-                "timed out waiting for the Vite dev server on port {}",
-                config.dev_port
+                "timed out waiting for the Vite dev server on port {dev_port}"
             ));
         }
         thread::sleep(Duration::from_millis(250));
@@ -241,14 +283,23 @@ pub fn start(config: &ViteDevConfig) -> Result<ViteDevServer, String> {
         return Err(message);
     }
 
-    println!(
-        "Vite dev server is up on 127.0.0.1:{}; proxying port {}.",
-        config.dev_port, config.public_port
-    );
+    println!("Vite dev server is up on 127.0.0.1:{dev_port}; proxying port {public_port}.");
+
+    // A runner mapping for the dev inner (`-p 5174:5173`)
+    // exposes Vite directly: forward that claimed listener
+    // to the container's internal port now that Vite answers.
+    let dev_inner = ExposedEndpoint::named(DEFAULT_DEV_PORT, "dev");
+    let internal_addr = std::net::SocketAddr::from(([127, 0, 0, 1], dev_port));
+    for endpoint in config.endpoints.endpoints() {
+        if dev_inner.matches(endpoint.inner()) {
+            endpoint.start_proxy(internal_addr);
+        }
+    }
     Ok(ViteDevServer {
         container,
         manifest_dir,
         server: Some(server),
+        dev_port,
     })
 }
 
@@ -320,37 +371,71 @@ fn guarded_root(manifest_dir: &Path) -> Result<GuardedPath, String> {
 mod tests {
     use super::*;
 
-    fn config(public_port: u16, dev_port: u16) -> ViteDevConfig<'static> {
+    fn bound_endpoints() -> BoundEndpoints {
+        let mapping = docker_embed_shared::endpoints::EndpointMapping::parse_publish("0:web")
+            .expect("parse -p 0:web");
+        docker_embed_shared::endpoints::bind_mappings(std::slice::from_ref(&mapping))
+            .expect("bind endpoints")
+    }
+
+    fn config<'a>(endpoints: &'a BoundEndpoints, web: &'a ExposedEndpoint) -> ViteDevConfig<'a> {
         // A manifest directory that does not exist: validation tests
-        // must fail (or succeed in colliding) before any Docker use.
+        // must fail before any Docker use.
         ViteDevConfig {
             name: "test-app",
             manifest_dir: Path::new("/nonexistent/docker-embed-vite-dev-service-test"),
             frontend_dir: Path::new("container"),
-            public_port,
-            dev_port,
+            endpoints,
+            web,
             build_context: None,
             tmpfs: &[],
             prepare: None,
         }
     }
 
+    fn web_endpoint() -> ExposedEndpoint {
+        ExposedEndpoint::named(3000, "web")
+    }
+
     #[test]
-    fn colliding_ports_are_rejected() {
-        let config = config(3000, 3000);
+    fn unbound_endpoints_are_rejected() {
+        let bound = docker_embed_shared::endpoints::bind_mappings(&[]).expect("bind no endpoints");
+        let web = web_endpoint();
+        let config = config(&bound, &web);
         assert!(
-            matches!(start(&config), Err(message) if message.contains("collides")),
-            "expected a port-collision error"
+            matches!(start(&config), Err(message) if message.contains("bound endpoint")),
+            "expected an unbound-endpoints error"
         );
     }
 
     #[test]
     fn missing_frontend_is_rejected() {
-        let config = config(3000, DEFAULT_DEV_PORT);
+        let bound = bound_endpoints();
+        let web = web_endpoint();
+        let config = config(&bound, &web);
         assert!(
             matches!(start(&config), Err(message) if message.contains("not found")),
             "expected a missing-frontend error"
         );
+    }
+
+    #[test]
+    fn public_port_resolves_web_not_first_mapping() {
+        // `-p 5174:dev` listed ahead of the web publish
+        // puts dev at index 0; the HMR public port must
+        // still be web's bound port, never 5174.
+        use docker_embed_shared::endpoints::EndpointMapping;
+        let mappings = [
+            EndpointMapping::parse_publish("5174:dev").expect("parse dev first"),
+            EndpointMapping::parse_publish("0:web").expect("parse web second"),
+        ];
+        let bound =
+            docker_embed_shared::endpoints::bind_mappings(&mappings).expect("bind endpoints");
+        let web = web_endpoint();
+        let web_port = bound.addr_for(&web).expect("web addr").port();
+        assert_ne!(web_port, 0);
+        assert_eq!(public_port(&bound, &web), Ok(web_port));
+        assert_ne!(web_port, 5174);
     }
 
     #[test]

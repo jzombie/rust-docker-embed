@@ -1,12 +1,12 @@
 // Release builds embed the frontend: docker_embed! runs Docker at
-// compile time (context "container", default dest "dist") and
+// compile time (context "embedded-app", default dest "dist") and
 // generates SiteAssets. Debug builds skip the macro entirely (no
 // Docker build at compile time) and proxy to the Vite dev server
 // instead; see `crate::dev`.
 #[cfg(not(debug_assertions))]
 docker_embed::docker_embed! {
     name: SiteAssets,
-    context: "container",
+    context: "embedded-app",
     out_dir: "container-artifacts",
     // The sibling contract crate (./chat-service-definition)
     // and the extras crate sit outside the context; supply the
@@ -61,7 +61,7 @@ mod tests {
         let index = SiteAssets::get(INDEX_KEY).expect("index.html must be embedded");
         let html = String::from_utf8_lossy(&index.data);
         // Vite emits src="./assets/index-<hash>.js" style references
-        // (relative base, see container/frontend/vite.config.ts).
+        // (relative base, see embedded-app/frontend/vite.config.ts).
         let mut checked = 0;
         for reference in html.match_indices("./") {
             let rest = &html[reference.0 + 2..];

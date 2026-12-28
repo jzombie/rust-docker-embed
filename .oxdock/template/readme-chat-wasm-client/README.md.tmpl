@@ -9,7 +9,7 @@ makes the RPC calls defined by
 from the React frontend.
 
 JavaScript owns the WebSocket; a small glue file
-(`container/frontend/src/rpc.ts`) pumps bytes between the socket
+(`embedded-app/frontend/src/rpc.ts`) pumps bytes between the socket
 and this module. Outgoing calls (send a message, fetch history)
 are surfaced to TypeScript as Promises; incoming server
 notifications (someone else's new message) are forwarded to a

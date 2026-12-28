@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Non-core docker-embed dependency base: opt-in re-exports of axum, tokio, futures, reqwest, the Muxio crates, oxdock, mime_guess, percent-encoding, clap, chrono, open, tar, flate2, tempfile, and toml-edit, for the docker-embed service crates and consuming binaries"
+description = "Non-core docker-embed dependency base: opt-in re-exports of axum, tokio, futures, reqwest, the Muxio crates, oxdock, mime_guess, percent-encoding, clap, chrono, open, tar, flate2, tempfile, toml-edit, and line-ending, for the docker-embed service crates and consuming binaries"
 keywords = ["axum", "tokio", "clap", "dependencies", "re-exports"]
 categories = ["api-bindings", "development-tools"]
 
@@ -35,7 +35,7 @@ muxio-wasm = [
 cli = ["dep:clap"]
 chrono = ["dep:chrono"]
 open = ["dep:open"]
-python = ["dep:flate2", "dep:tar"]
+python = ["dep:flate2", "dep:tar", "dep:line-ending"]
 test-util = ["dep:tempfile", "dep:toml_edit"]
 
 [dependencies]
@@ -47,6 +47,7 @@ flate2 = { version = "1", optional = true }
 futures-executor = { version = "0.3", optional = true }
 futures-util = { version = "0.3", optional = true }
 js-sys = { version = "0.3", optional = true }
+line-ending = { version = "1", optional = true }
 mime_guess = { version = "2", optional = true }
 muxio-rpc-service = { version = "=0.18.0-alpha", optional = true }
 muxio-rpc-service-caller = { version = "=0.18.0-alpha", optional = true }

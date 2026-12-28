@@ -5,7 +5,7 @@ version.workspace = true
 edition.workspace = true
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/jzombie/rust-docker-embed"
-description = "Build a generic Dockerfile at compile time and embed its exported artifact tree into a Rust binary, via OxDock"
+description = "Embed what Docker builds in your Cargo toolchain: build a Dockerfile at compile time, connect its output to embedded services, and ditch Docker at runtime."
 keywords = ["docker", "embed", "assets", "static-files", "compile-time"]
 categories = ["virtualization", "development-tools"]
 [workspace]
@@ -21,7 +21,7 @@ members = [
     "crates/shared",
     "examples/chat",
     "examples/chat/chat-service-definition",
-    "examples/chat/container/wasm-client",
+    "examples/chat/embedded-app/wasm-client",
     "examples/minimal",
     "examples/python",
     "examples/vite-react",
@@ -82,8 +82,8 @@ release_targets = [
 release_artifacts = ["tarball"]
 release_build_args = ["--all-features"]
 release_installer_variant = "generic"
- # TODO: Crate publishing may need to depend on https://github.com/jzombie/rust-oxdock/issues/467 lands
-release_publish_crates_io = true
+ # Crate publishing stays off until https://github.com/jzombie/rust-oxdock/issues/467 lands.
+release_publish_crates_io = false
 release_github_release = true
 
 [[bin]]
@@ -94,6 +94,8 @@ required-features = ["cli"]
 [features]
 default = ["cli"]
 cli = ["dep:docker-embed-extras", "docker-embed-extras/cli"]
+net = []
+net-cli = ["dep:docker-embed-extras", "docker-embed-extras/cli", "net"]
 
 [dependencies]
 docker-embed-extras = { workspace = true, optional = true }
@@ -102,4 +104,4 @@ docker-embed-shared.workspace = true
 oxdock.workspace = true
 
 [dev-dependencies]
-docker-embed-extras = { workspace = true, features = ["test-util"] }
+docker-embed-extras = { workspace = true, features = ["test-util", "cli"] }

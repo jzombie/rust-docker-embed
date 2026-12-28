@@ -11,8 +11,10 @@
 //! Muxio crates the shared contract and WASM client use, plus
 //! `bitcode` (contract serialization) and `js-sys`/`wasm-bindgen`/
 //! `wasm-bindgen-futures` (WASM client);
-//! `vite-dev`: `oxdock`; `cli`/`chrono`/`open`: `clap`/`chrono`/
-//! `open`; `python`: `flate2`/`tar`; `test-util`: `tempfile`). The
+//! `vite-dev`: `oxdock`;
+//! `cli`/`chrono`/`open`: `clap`/`chrono`/
+//! `open`; `python`: `flate2`/`tar`/`line-ending`;
+//! `test-util`: `tempfile`). The
 //! service crates depend on
 //! this crate for those dependencies, so a consuming binary takes
 //! its axum/tokio/clap/etc. types from here instead of declaring
@@ -86,6 +88,9 @@ pub use flate2;
 
 #[cfg(feature = "python")]
 pub use tar;
+
+#[cfg(feature = "python")]
+pub use line_ending;
 
 #[cfg(feature = "test-util")]
 pub use tempfile;

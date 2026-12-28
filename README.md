@@ -47,7 +47,7 @@ COPY index.html /index.html
 COPY robots.txt /robots.txt
 ```
 
-(This workspace's `readme/container/` is exactly that.) Add the
+(This workspace's `readme/embedded-app/` is exactly that.) Add the
 crate to your `Cargo.toml`:
 
 ```toml
@@ -65,7 +65,7 @@ use docker_embed::docker_embed;
 
 docker_embed! {
     name: SiteAssets,
-    context: "readme/container",
+    context: "readme/embedded-app",
     out_dir: ".test-prebuilt",
     build_args: ["VERSION={{ env:CARGO_PKG_VERSION }}"],
     inherit_env: [CARGO_PKG_VERSION],
@@ -83,7 +83,7 @@ even without it):
 ```rust
 # #[allow(clippy::needless_doctest_main)]
 fn main() {
-    docker_embed::watch("readme/container");
+    docker_embed::watch("readme/embedded-app");
 }
 ```
 
@@ -105,7 +105,7 @@ Embedding gets you the bytes; serving them is three lines with
 the companion crate [`docker-embed-tiny-http-service`](crates/services/embedded/tiny-http-service/README.md):
 
 ```rust,ignore
-docker_embed::docker_embed! { name: Assets, context: "container" }
+docker_embed::docker_embed! { name: Assets, context: "embedded-app" }
 
 fn main() {
     docker_embed_tiny_http_service::serve::<Assets>("127.0.0.1", 3000, "dist").unwrap();
@@ -119,9 +119,9 @@ fallback for free. See [its README](crates/services/embedded/tiny-http-service/R
 
 - **First build** (or after deleting `container-artifacts/`):
   Docker runs. This is the only time Docker is required.
-- **Later builds**: if nothing in `container/` changed, Docker is
+- **Later builds**: if nothing in `embedded-app/` changed, Docker is
   skipped and the already-built files are embedded as-is.
-- **Edit a file in `container/`** and rebuild: Docker runs again
+- **Edit a file in `embedded-app/`** and rebuild: Docker runs again
   and the new output is embedded. No manual steps.
 - Force a rebuild any time with
   `OXDOCK_EMBED_FORCE_REBUILD=1 cargo build`.
@@ -238,7 +238,7 @@ Details:
 
 - Nothing here runs containers at runtime: embedding happens
   entirely at compile time, and no container is left running.
-- Keep clutter out of `container/`: a host-side `node_modules/`
+- Keep clutter out of `embedded-app/`: a host-side `node_modules/`
   or `target/` folder there counts as changed input and re-runs
   Docker. Generated/export folders live outside the context
   (`.docker-embed/`) for this reason; gitignore them.
