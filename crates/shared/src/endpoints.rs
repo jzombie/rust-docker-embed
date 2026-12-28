@@ -644,9 +644,9 @@ pub const PROXY_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Per-read poll timeout on both sides of a proxied
 /// connection. Reads are retried on timeout (a direction
-/// legitimately idle for minutes — a Vite HMR WebSocket
-/// receiving no client frames, an SSE stream between
-/// events — is still a live connection), so this only
+/// legitimately idle for minutes, a Vite HMR WebSocket
+/// receiving no client frames or an SSE stream between
+/// events, is still a live connection), so this only
 /// bounds how promptly the copy loops notice the shared
 /// shutdown flag and shared idle deadline.
 pub const PROXY_POLL_TIMEOUT: Duration = Duration::from_millis(250);
@@ -842,7 +842,7 @@ fn copy_polling(
                 // thread can store a timestamp newer than this
                 // sample (it read bytes while this thread woke
                 // from its poll), and a plain subtraction would
-                // underflow — panicking in debug builds and
+                // underflow, panicking in debug builds and
                 // wrapping to a huge idle duration in release.
                 let last_ms = last_activity.load(Ordering::Acquire);
                 let now_ms = started.elapsed().as_millis() as u64;
@@ -1168,7 +1168,7 @@ mod tests {
         // Regression: the idle check sampled `started.elapsed()`
         // and *then* loaded the shared `last_activity`. When the
         // opposite direction stored a fresher stamp between the
-        // two, `elapsed - last_activity` underflowed — panicking
+        // two, `elapsed - last_activity` underflowed, panicking
         // the copy thread in debug builds and wrapping into a
         // huge idle duration (instant teardown) in release.
         fn stream_pair() -> (TcpStream, TcpStream) {

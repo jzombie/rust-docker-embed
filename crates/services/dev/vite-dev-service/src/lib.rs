@@ -65,8 +65,8 @@ pub struct ViteDevConfig<'a> {
     pub endpoints: &'a BoundEndpoints,
     /// The caller's public `web` endpoint (one of the
     /// exposed set it bound `endpoints` against). Its
-    /// bound port — resolved via
-    /// `endpoints.addr_for(web)` — is the public port
+    /// bound port (resolved via
+    /// `endpoints.addr_for(web)`) is the public port
     /// Vite's HMR client is pointed back at, so upgrades
     /// arrive through the caller's proxy. Resolved by
     /// endpoint identity, never by position: a `-p
@@ -142,7 +142,7 @@ pub fn start(config: &ViteDevConfig) -> Result<ViteDevServer, String> {
     // port reserved below: that reservation never hands out
     // a port still bound by the runner. No caller-supplied
     // port numbers, no collision check. Resolved for the
-    // caller's `web` endpoint specifically — never the
+    // caller's `web` endpoint specifically, never the
     // first bound endpoint, which a `-p 5174:dev` mapping
     // listed ahead of the web publish would otherwise win.
     let public_port = public_port(config.endpoints, config.web)?;

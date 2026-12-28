@@ -88,7 +88,7 @@ impl EndpointArgs {
 
     /// Like [`Self::bind_exposed`], but `default_addr`
     /// binds whenever no user mapping targets
-    /// `default_endpoint` — even when secondary endpoints
+    /// `default_endpoint`, even when secondary endpoints
     /// are mapped explicitly. Without this, `-p
     /// 5174:dev` alone would suppress the default `web`
     /// listener entirely and the binary would abort with

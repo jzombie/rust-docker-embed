@@ -7,17 +7,61 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/) and this 
 
 ## [Unreleased]
 
+What this branch is about: your binary chooses its own ports, the way Docker
+does with `-p`, and it can ship a checked Python interpreter inside itself.
+
 ### Added
 
-- `embed_python!` macro re-exported by the Python interpreter service: declares version/build/packages in one block over `docker_embed!`; packages bundle as wheels resolved per target triple by `uv` (`--only-binary :all:`) at compile time.
-- Runner endpoint mapping (`docker_embed_shared::endpoints`, re-exported by the facade as `docker_embed::endpoints` behind the `net` feature): binaries bind physical sockets themselves and servers declare logical endpoints. Includes Docker-style publish parsing (`-p`/`--publish [host:]outer:inner`, ephemeral loopback forms, bare outer binds loopback), `--listen`, `ExposedEndpoint`/`validate_exposed` fail-fast checks before anything binds, `BoundEndpoints` listeners for in-process servers, and `ephemeral_loopback_port` + `BoundEndpoint::start_proxy` forwarding for spawned child servers. The clap surface (`EndpointArgs` with `-p`/`--publish`/`--listen`) ships behind the facade's `net-cli` feature for binaries to flatten into their own parsers; service crates stay `std`-only.
-- `docker_embed_tiny_http_service`: `serve_on`/`serve_on_all` (and `serve_router_on`/`serve_router_on_all`) serve on runner-bound listeners without a second bind, including multiple publishes to one inner endpoint.
+- **Ports you choose.** Your binary accepts familiar flags such as
+  `-p 8080:web` (publish a named endpoint), `-p 0:web` (take a free port),
+  and `--listen 3000`, instead of being fixed to one port. When only the
+  dev endpoint is published, the default web port keeps working too.
+- **Embedded Python with the packages you pick.** Declare the Python
+  version and the packages your app needs in one place; they are built
+  into your binary at compile time, for the platform you are compiling for.
+- **Checked downloads.** The Python download, and the tool that installs
+  its packages, is verified against pinned checksums before anything is
+  unpacked, so a wrong or tampered file fails the build.
+- **Serve on ports you already opened.** The tiny HTTP service can serve
+  directly on ports your binary has opened, including the same app on
+  several ports at once.
 
 ### Changed
 
-- Embedded Python is now declared by the calling crate: a `docker_embed!` asset carries the chosen `PYTHON_VERSION`/`PYTHON_BUILD` build args and is handed to `PythonInterpreter::instantiate::<Assets>()`; the service crate is runtime-only (extract and spawn), with `prepare_python_container()`/`publish_python_triple()` as its build-script helpers.
-- `register_assets!` replaced by the trait impl emitted by `docker_embed!` (`docker_embed::EmbeddedAssets`), so generated types can be served directly without a separate registration step.
-- Example CLIs migrated from ad-hoc `--host`/`--port` options to the shared endpoint interface (breaking for the example binaries): chat and vite-react now take flattened `EndpointArgs` (`-p`/`--publish`/`--listen`, defaults preserved — loopback `web` endpoint at 3000), the chat example drops `--dev-port`, and the Python example binds mappings first and forwards to a reserved internal loopback port for `app.py`. `vite-dev-service` now takes runner-bound `BoundEndpoints` and reserves its internal dev port ephemerally instead of caller-supplied port numbers, so no public/dev port collision check is needed.
+- **Examples use the shared port flags.** The chat, Vite, and Python
+  examples dropped their own `--host`/`--port` options in favour of the
+  shared flags above, so all of them behave the same way.
+- **Vite setup names its web endpoint.** When you start the Vite dev
+  server you now say which endpoint is your public web page, so live
+  reload always uses the right port, even when the dev server itself is
+  also published. Existing Vite setups need this one-line update.
+- **Python belongs to your app.** Your crate picks the Python version and
+  packages; the library just unpacks and runs it. Generated asset types
+  can be served directly, with no separate registration step.
+- **Cleaner shutdown.** Dropping a published port now also closes its
+  in-flight proxied connections instead of leaving them lingering.
+- **Folders renamed.** Example container folders are now called
+  `embedded-app/` instead of `container/`.
+- **Publishing paused.** Crates.io publishing is off for now, until the
+  upstream release tooling it depends on is ready.
+
+### Fixed
+
+- **Live reload no longer drops.** Long-lived connections (Vite hot
+  reload, server-sent events) used to be cut after only a minute of
+  quiet in one direction; they now stay open until they actually end
+  or the app shuts down.
+- **Shutdown cannot hang.** Stopping a published port could stall
+  forever under rare network conditions; it now always finishes.
+- **Port defaults behave.** Automatic (free-port) defaults work as
+  expected, and clashing with an explicitly mapped port is reported
+  clearly instead of failing with a confusing message.
+- **Checksum mistakes fail clearly.** If the checksum for your platform
+  is missing, the build stops with a clear message instead of checking
+  against the wrong file.
+- **Python example output is reliable.** Its output can no longer crash
+  or lose lines in the middle of a stream, and startup failures now
+  show what the Python app printed before it died.
 
 ## [0.1.0-alpha] - 2026-12-27
 

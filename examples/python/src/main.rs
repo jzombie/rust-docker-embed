@@ -18,26 +18,26 @@ docker_embed! {
     assert_contains: ("app.py", "HTTPServer"),
 }
 
-// Py313 — embedded CPython
+// Py313: embedded CPython
 //   Version:  3.13.18 (build 20261215)
-//   Packages: orjson, msgpack — the wheels app.py uses
+//   Packages: orjson, msgpack (the wheels app.py uses)
 //   SHA-256:  per-triple digests below; bump together
 //             with version/build
-//   Slot:     sibling of Assets — never nest inside it
+//   Slot:     sibling of Assets; never nest inside it
 //             (embeds gather recursively)
 embed_python! {
     name: Py313,
     version: "3.13.18",
     build: "20261215",
     packages: ["orjson==3.13.0", "msgpack==1.2.4"],
-    // SHA-256 digests — how to get them:
+    // SHA-256 digests: how to get them
     //   1. List the release assets (no download):
     //        curl -fsSL "https://api.github.com/repos/astral-sh/python-build-standalone/releases/tags/<build>" \
     //          | jq -r '.assets[] | select(.name | test("install_only_stripped") and (test("freethreaded") | not)) | "\(.name)\t\(.digest)"'
     //   2. Find `cpython-<version>+<build>-<triple>-install_only_stripped.tar.gz`
     //      (your version; ignore `-freethreaded-` assets).
     //   3. Copy the hex after `sha256:` on that line.
-    //   Alternative — download the asset and hash it:
+    //   Alternative: download the asset and hash it
     //        curl -fsSL <asset-url> | sha256sum        (Linux)
     //        curl -fsSL <asset-url> | shasum -a 256    (macOS)
     sha256: {
@@ -93,8 +93,8 @@ impl Drop for ServerGuard {
 
 /// Print whatever the child has captured so far (stdout
 /// to stdout, stderr to stderr). Used on every
-/// `wait_for_child_accepting` failure path — early exit
-/// and deadline alike — so the guard's kill on return
+/// `wait_for_child_accepting` failure path (early exit
+/// and deadline alike), so the guard's kill on return
 /// never discards the diagnostics that explain the failure.
 fn dump_child_output(child: &mut SpawnedExec) {
     if let Ok(stdout) = child.stdout_string()
@@ -122,7 +122,7 @@ fn dump_child_output(child: &mut SpawnedExec) {
 /// the old offset can land mid-character or past the new
 /// snapshot's end. Flooring to a char boundary (and
 /// realigning when the snapshot shrank) keeps the slice
-/// panic-free — at worst a character prints twice.
+/// panic-free (at worst a character prints twice).
 fn fresh_tail<'a>(text: &'a str, shown: &mut usize) -> &'a str {
     if text.len() <= *shown {
         *shown = text.len();
@@ -277,7 +277,7 @@ mod tests {
     use super::*;
     use docker_embed::endpoints::wait_until_accepting;
     // `ServerGuard` (production, above) kills and reaps
-    // spawned servers on drop — here as on the `main` path.
+    // spawned servers on drop, exactly as on the `main` path.
 
     #[test]
     fn fresh_tail_never_panics_on_shifted_boundaries() {
