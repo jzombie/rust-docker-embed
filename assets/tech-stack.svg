@@ -13,5 +13,10 @@
   <g><animateTransform attributeName="transform" type="translate" calcMode="linear" dur="9.0s" repeatCount="indefinite" values="0 0;0 0;-560 0;-560 0;0 0;0 0" keyTimes="0;0.4222;0.4778;0.8444;0.9333;1"/><animate attributeName="opacity" calcMode="linear" dur="9.0s" repeatCount="indefinite" values="1;1;0;0;1;1" keyTimes="0;0.4778;0.4978;0.8889;0.9333;1"/><text x="616" y="76" text-anchor="middle" font-family="sans-serif" font-size="13" fill="#8a8a8a">anything else</text></g>
   <text x="336" y="106" text-anchor="middle" font-family="sans-serif" font-size="14" font-weight="600" fill="#8a8a8a"><animate attributeName="opacity" calcMode="linear" dur="9s" repeatCount="indefinite" values="1;1;0;0;1;1" keyTimes="0;0.1000;0.1444;0.9111;0.9778;1"/>dev mode</text>
   <text x="336" y="106" text-anchor="middle" font-family="sans-serif" font-size="14" font-weight="600" fill="#8a8a8a" opacity="0"><animate attributeName="opacity" calcMode="linear" dur="9s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.1000;0.1500;0.5000;0.5500;1"/>compiling</text>
+  <g opacity="0"><animate attributeName="opacity" calcMode="linear" dur="9s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.1000;0.1500;0.5000;0.5500;1"/>
+    <circle cx="382" cy="102" r="2.2" fill="#8a8a8a"><animate attributeName="opacity" calcMode="linear" dur="0.9s" begin="0s" repeatCount="indefinite" values="0.15;1;0.15" keyTimes="0;0.3;1"/></circle>
+    <circle cx="391" cy="102" r="2.2" fill="#8a8a8a"><animate attributeName="opacity" calcMode="linear" dur="0.9s" begin="-0.3s" repeatCount="indefinite" values="0.15;1;0.15" keyTimes="0;0.3;1"/></circle>
+    <circle cx="400" cy="102" r="2.2" fill="#8a8a8a"><animate attributeName="opacity" calcMode="linear" dur="0.9s" begin="-0.6s" repeatCount="indefinite" values="0.15;1;0.15" keyTimes="0;0.3;1"/></circle>
+  </g>
   <text x="336" y="106" text-anchor="middle" font-family="sans-serif" font-size="14" font-weight="600" fill="#8a8a8a" opacity="0"><animate attributeName="opacity" calcMode="linear" dur="9s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.5000;0.5600;0.8400;0.8800;1"/>one binary in production</text>
 </svg>
