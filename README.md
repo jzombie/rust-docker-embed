@@ -6,8 +6,10 @@
 > early to test the CI and release pipeline, which may not yet be
 > fully operational.
 
-**Docker in your Cargo build chain: build a Dockerfile while
-Rust compiles, and bake the files it produces into your binary.**
+**Embed what Docker builds in your Cargo toolchain: build-time
+Docker steps produce frontend, Python, or polyglot assets, embedded
+into one Rust binary wired to embedded services. No Docker,
+Node.js, or Python installs for end users.**
 
 `docker-embed` runs a Dockerfile build during `cargo build` and
 embeds the files it produces in your executable: a website, a
@@ -20,6 +22,18 @@ handles servicing them. [Optional service crates](crates/services/)
 already cover the common jobs (serve over HTTP, run an
 embedded Python interpreter, live-reload dev proxy, RPC over a
 WebSocket); you add whichever you need as a plain dependency.
+
+> [!NOTE]
+> **Requirements & trade-offs:** building needs a running Docker
+> daemon, and the macro runs `docker build` while rustc expands,
+> so long builds block compilation.
+>
+> Downstream users of a published crate need no Docker if you
+> ship the staged `container-artifacts/` tree (see
+> [Publishing](#publishing-a-crate-that-uses-this)).
+>
+> At runtime, nothing needs Docker: release binaries serve
+> embedded bytes natively.
 
 ## Docker in your Cargo build chain
 
