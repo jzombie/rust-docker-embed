@@ -134,7 +134,7 @@ FOR $manifest: STRING IN $manifests {
 #
 # Source:
 # - `$PREBUILD_TARGET_TRIPLES` when set non-empty.
-# - Otherwise `[workspace.metadata.release] release_targets`
+# - Otherwise `[workspace.metadata.release.github] targets`
 #   (tests, lint, and release all leave it unset): the one
 #   list the release pipeline resolves its legs from.
 #
@@ -157,7 +157,7 @@ FOR $manifest: STRING IN $manifests {
 LET $triples_text: STRING = TEXT_TRIM(env:PREBUILD_TARGET_TRIPLES);
 IF $triples_text == "" {
   LET $root: MAP<ANY> = LOAD_TOML("Cargo.toml");
-  LET $targets: LIST<STRING> = $root.workspace.metadata.release.release_targets;
+  LET $targets: LIST<STRING> = $root.workspace.metadata.release.github.targets;
   $triples_text = TEXT_JOIN($targets, " ");
 }
 LET $compile_info: MAP<ANY> = COMPILE_INFO();
@@ -174,7 +174,7 @@ FOR $raw_triple: STRING IN $triple_parts {
 }
 # Union the CI runner host triples (Linux, macOS, Windows)
 # so test/lint legs always find their native staging,
-# even if a runner triple drops out of `release_targets`.
+# even if a runner triple drops out of `github.targets`.
 FOR $required_triple: STRING IN ["x86_64-unknown-linux-gnu", "aarch64-apple-darwin", "x86_64-pc-windows-msvc"] {
   IF $required_triple == $host_triple { CONTINUE; }
   IF CONTAINS($triples, $required_triple) { CONTINUE; }

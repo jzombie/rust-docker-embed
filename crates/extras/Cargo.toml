@@ -55,7 +55,7 @@ muxio-rpc-service-endpoint = { version = "=0.18.0-alpha", optional = true }
 muxio-sync-rpc-server = { version = "=0.18.0-alpha", optional = true }
 muxio-wasm-rpc-client = { version = "=0.18.0-alpha", optional = true }
 open = { version = "5", optional = true }
-oxdock = { version = "0.60.0-alpha", default-features = false, optional = true }
+oxdock = { version = "0.60.0-alpha", git = "https://github.com/jzombie/rust-oxdock", branch = "467-release-add-cargo-publish-flags-and-group-cargogithub-config-in-workspacemetadatarelease", default-features = false, optional = true }
 percent-encoding = { version = "2", optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"], optional = true }
 tar = { version = "0.4", optional = true }
