@@ -35,6 +35,20 @@ plain dependency.
 > - At runtime, nothing needs Docker: release binaries serve
 >   embedded bytes natively.
 
+**Contents:**
+
+- [Quick start: embed something in three files](#quick-start-embed-something-in-three-files)
+- [Serve it over HTTP (optional)](#serve-it-over-http-optional)
+- [Dev mode vs release mode](#dev-mode-vs-release-mode)
+- [Examples](#examples)
+- [Service crates](#service-crates)
+- [Reference](#reference)
+- [Cleaning up](#cleaning-up)
+- [Good to know](#good-to-know)
+- [Tests](#tests)
+- [Contributing](#contributing)
+- [License](#license)
+
 ## Quick start: embed something in three files
 
 Your crate needs a container folder holding the Dockerfile and
