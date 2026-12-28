@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/) and this 
 
 ## [Unreleased]
 
+### Added
+
+- `embed_python!` macro re-exported by the Python interpreter service: declares version/build/packages in one block over `docker_embed!`; packages bundle as wheels resolved per target triple by `uv` (`--only-binary :all:`) at compile time.
+
 ### Changed
 
 - Embedded Python is now declared by the calling crate: a `docker_embed!` asset carries the chosen `PYTHON_VERSION`/`PYTHON_BUILD` build args and is handed to `PythonInterpreter::instantiate::<Assets>()`; the service crate is runtime-only (extract and spawn), with `prepare_python_container()`/`publish_python_triple()` as its build-script helpers.

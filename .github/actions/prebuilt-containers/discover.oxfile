@@ -1,8 +1,9 @@
 # Prebuild discovery: scans the workspace and writes the
 # prebuild matrix to $GITHUB_OUTPUT as one JSON line:
-# - one `any` leg per package with a `docker_embed!`
-#   invocation (host-independent staging),
-# - one leg per (env-templated package, target triple),
+# - one `any` leg per package with a `docker_embed!` or
+#   `embed_python!` invocation (host-independent staging),
+# - one leg per (env-templated package, target triple;
+#   `embed_python!` always expands env-templated),
 # - one `doctests` leg (stages embeds produced by
 #   doctests, which are not owned by any package build).
 # Runs in seconds: no Rust toolchain, no Docker.
@@ -46,10 +47,12 @@ LET $member_dirs: LIST<STRING> = CARGO_WORKSPACE::MEMBER_DIRS();
 # - A workspace member, and
 # - Not a proc-macro crate, and
 # - Owner of a source file with a non-comment
-#   `docker_embed!` invocation line.
+#   `docker_embed!` or `embed_python!` invocation line.
 #
 # It additionally needs per-target legs when a
-# non-comment line templates an env var into the embed.
+# non-comment line templates an env var into the embed,
+# or when it invokes `embed_python!` (which always
+# expands to an env-templated `docker_embed!`).
 # (Whole-file substring matching would also match crates
 # whose docs merely mention both spellings.)
 LET $any_pkgs: LIST<STRING> = [];
@@ -101,6 +104,10 @@ FOR $manifest: STRING IN $manifests {
       IF TEXT_STARTS_WITH($trimmed, "docker_embed!") { $has_invoke = true; }
       IF TEXT_STARTS_WITH($trimmed, "docker_embed::docker_embed!") { $has_invoke = true; }
       IF CONTAINS($trimmed, "::docker_embed!") { $has_invoke = true; }
+      IF TEXT_STARTS_WITH($trimmed, "embed_python!") || CONTAINS($trimmed, "::embed_python!") {
+        $has_invoke = true;
+        $has_env_template = true;
+      }
       IF CONTAINS($trimmed, "{{ env:") || CONTAINS($trimmed, "{{env:") { $has_env_template = true; }
     }
   }

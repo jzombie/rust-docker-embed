@@ -39,11 +39,11 @@ the Python app.
 
 ## Switching Python versions
 
-The CPython distribution is the `PYTHON_VERSION` /
-`PYTHON_BUILD` build-arg pair in the `Py313` declaration in
-`src/main.rs` (currently 3.13.18 from build
-20261215), with the triple taken from the host target via
-this example's `build.rs`. Change the version pair there and
+The CPython distribution is the `version` / `build` pair in
+the `Py313` `embed_python!` declaration in `src/main.rs`
+(currently 3.13.18 from build
+20261215), with the triple taken from the
+host target via this example's `build.rs`. Change the pair there and
 rebuild (rename the asset if the major/minor changes); keep it
 on a supported CPython from a current python-build-standalone
 release.
@@ -66,13 +66,16 @@ release.
   half — it extracts the embedded tarball and spawns the
   interpreter on the host, and ships the canonical container
   file. It contains no app code and embeds no Python itself.
-  Apps needing packages (for example Flask) layer a
-  site-packages tree via `PYTHONPATH`, or check in their
-  own parameterized container directory that pip-installs
-  into the embedded tree and, from `build.rs`, watch it
-  with `docker_embed::watch` and publish the triple with
-  `publish_python_triple` instead of the managed
-  `prepare_python_container` path.
+  Apps needing packages (for example Flask) add them to
+  the `Py313` declaration's `packages` list (standard
+  requirement strings, resolved per triple at build
+  time; the example pins `orjson` and `msgpack`
+  to prove wheel bundling in its test). Deeper
+  customization checks in its own parameterized
+  container directory and, from
+  `build.rs`, watches it with `docker_embed::watch` and
+  publishes the triple with `publish_python_triple`
+  instead of the managed `prepare_python_container` path.
 
 ## License
 

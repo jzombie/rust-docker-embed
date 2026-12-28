@@ -1,0 +1,17 @@
+[package]
+name = "docker-embed-python-interpreter-service-macros"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Proc-macro wrapper declaring an embedded Python asset (version, build, packages) over docker_embed"
+keywords = ["python", "interpreter", "embedded", "cpython", "proc-macro"]
+categories = ["api-bindings"]
+
+[lib]
+proc-macro = true
+
+[dependencies]
+proc-macro2.workspace = true
+quote.workspace = true
+syn.workspace = true

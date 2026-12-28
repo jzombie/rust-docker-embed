@@ -10,11 +10,10 @@ and spawns Python from it like any other program. No host Python
 is needed, and no container runs at runtime.
 
 Which Python version gets compiled into your binary is your
-choice. Declare a `docker_embed!` asset in your own crate
-against the `container/Dockerfile` this crate ships (your
-`build.rs` materializes it via `prepare_python_container`),
-with your chosen version/build as Docker build args, and hand
-the asset struct type to `instantiate`. Declare a second asset alongside
+choice. Declare it with `embed_python!` in your own crate
+(your `build.rs` materializes the canonical container file
+via `prepare_python_container`), and hand the asset struct
+type to `instantiate`. Declare a second asset alongside
 the first to embed two versions in one binary.
 
 Your app code stays yours: this crate contains no application
@@ -24,24 +23,17 @@ for a complete runnable version.
 ## Use it
 
 ```rust,ignore
-use docker_embed::docker_embed;
-use docker_embed_python_interpreter_service::PythonInterpreter;
+use docker_embed_python_interpreter_service::{PythonInterpreter, embed_python};
 
 // Your chosen Python version, baked in at compile time.
 // Your build.rs calls prepare_python_container() from this
 // crate to materialize container-python/Dockerfile and
 // publish OXDOCK_PYTHON_TRIPLE (see the example).
-docker_embed! {
+embed_python! {
     name: Py313,
-    context: "container-python",
-    dest: "dist",
-    out_dir: "container-artifacts/python-<version>-<build>/\{{ env:OXDOCK_PYTHON_TRIPLE }}",
-    build_args: [
-        "PYTHON_VERSION=<version>",
-        "PYTHON_BUILD=<build>",
-        "PYTHON_TRIPLE=\{{ env:OXDOCK_PYTHON_TRIPLE }}",
-    ],
-    inherit_env: [OXDOCK_PYTHON_TRIPLE],
+    version: "<version>",
+    build: "<build>",
+    packages: ["flask==3.1.0", "requests[socks]==2.32.3"],
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -63,32 +55,65 @@ write your script there (the example writes its embedded
 `run`/`spawn`. Arguments after `--` in your own CLI are forwarded
 to the script as-is.
 
+## Adding Python packages
+
+Third-party wheels bundle at compile time through the
+`packages` list of your `embed_python!` declaration: standard
+requirement strings, resolved for the declaration's target
+triple and unpacked into the embedded tree's site-packages.
+Runtime needs no package manager, no virtualenv, and no
+`PYTHONPATH` plumbing; scripts just import the packages.
+
+```rust,ignore
+// In your embed_python! declaration:
+packages: ["flask==3.1.0", "requests[socks]==2.32.3"],
+```
+
+- Resolution is binary-wheel only (`--only-binary :all:`): a
+  package with no wheel for the target triple fails the build
+  instead of bundling a wrong-platform artifact.
+- Each declaration carries its own list and its own
+  staging slot, so two embeds in one crate can ship
+  different package sets.
+- Entries are comma-joined for the container build arg:
+  use pins or single bounds (a comma-AND specifier like
+  `>=1,<2` would split on the join).
+- Deep customization (system libraries, source builds) still
+  uses your own container directory: check it in beside your
+  crate, watch it with `docker_embed::watch` from `build.rs`,
+  and publish the triple with `publish_python_triple` (see the
+  crate docs).
+
 ## Good to know
 
-- The version pair is the `PYTHON_VERSION` / `PYTHON_BUILD`
-  build args of your declaration (the example's `Py313` in
+- The version pair is the `version` / `build` fields of
+  your declaration (the example's `Py313` in
   `examples/python/src/main.rs` currently embeds
   {{ $global.python.version }} from build
   {{ $global.python.build }}). Change the pair there and
   rebuild; keep it on a supported CPython from a current
   python-build-standalone release.
 - Per-triple builds are staged under your crate's
-  `container-artifacts/python-<version>-<build>/<triple>/`,
-  so cross-compiling for Windows/macOS/Linux from one
-  machine works. Keep every declaration's staging slot
-  disjoint from the others (for example an `app` slot
-  beside the `python-...` slot): embeds gather
-  recursively, so a nested slot is swept into its parent
-  declaration. Each `instantiate` call unpacks a fresh,
-  isolated tree.
+  `container-artifacts/python-<name>-<version>-<build>/<triple>/`,
+  with `<name>` the lowercased asset name, so
+  cross-compiling for Windows/macOS/Linux from one
+  machine works and same-version declarations with
+  different package sets stay in disjoint slots. Keep
+  every declaration's staging slot disjoint from the
+  others (for example an `app` slot beside the
+  `python-...` slot): embeds gather recursively, so a
+  nested slot is swept into its parent declaration.
+  Each `instantiate` call unpacks a fresh, isolated tree.
 - Extraction takes a few seconds on first run per process (it
   unpacks ~3,600 files) and prints progress to stderr while it
   goes. That cost is paid by every run: there is no on-disk
   cache, by design.
 - Shipping a crate that declares a Python asset to crates.io
-  needs its staged `container-artifacts/python-<version>-<build>/<triple>`
-  tree force-included like other embeds (see the main README's
-  publishing section); the tarball is too large for a plain
-  git commit workflow.
+  needs its staged tree
+  (`container-artifacts/python-<name>-<version>-<build>/<triple>`,
+  with `<name>` the lowercased asset name) force-included
+  like other embeds (see the main README's publishing
+  section); the tarball is too large for a plain git commit
+  workflow.
 
 {{ $files.shared.footer }}

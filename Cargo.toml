@@ -16,6 +16,7 @@ members = [
     "crates/services/dev/vite-dev-service",
     "crates/services/embedded/muxio-ws-service",
     "crates/services/embedded/python-interpreter-service",
+    "crates/services/embedded/python-interpreter-service-macros",
     "crates/services/embedded/tiny-http-service",
     "crates/shared",
     "examples/chat",
@@ -32,6 +33,7 @@ default-members = [
     "crates/services/embedded/tiny-http-service",
     "crates/services/embedded/muxio-ws-service",
     "crates/services/embedded/python-interpreter-service",
+    "crates/services/embedded/python-interpreter-service-macros",
     "crates/services/dev/vite-dev-service",
     "crates/extras",
 ]
@@ -51,6 +53,7 @@ docker-embed-extras = { path = "crates/extras", version = "0.1.0-alpha" }
 docker-embed-macros = { path = "crates/macros", version = "0.1.0-alpha" }
 docker-embed-muxio-ws-service = { path = "crates/services/embedded/muxio-ws-service", version = "0.1.0-alpha" }
 docker-embed-python-interpreter-service = { path = "crates/services/embedded/python-interpreter-service", version = "0.1.0-alpha" }
+docker-embed-python-interpreter-service-macros = { path = "crates/services/embedded/python-interpreter-service-macros", version = "0.1.0-alpha" }
 docker-embed-shared = { path = "crates/shared", version = "0.1.0-alpha" }
 docker-embed-tiny-http-service = { path = "crates/services/embedded/tiny-http-service", version = "0.1.0-alpha" }
 docker-embed-vite-dev-service = { path = "crates/services/dev/vite-dev-service", version = "0.1.0-alpha" }

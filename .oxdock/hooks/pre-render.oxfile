@@ -11,8 +11,8 @@
 #     the pinned release) re-renders to identical bytes.
 #     Distinct from oxdock_version (the library dependency
 #     version, which runs ahead of released renderers).
-#   python.version, python.build: the PYTHON_VERSION /
-#     PYTHON_BUILD build args in the Py313 declaration in
+#   python.version, python.build: the version / build
+#     fields in the Py313 embed_python! declaration in
 #     examples/python/src/main.rs.
 #   vite.dev_port: DEFAULT_DEV_PORT in the vite dev service.
 #   python.example_port: PORT in the python example app.
@@ -105,22 +105,20 @@ LET $python_lines: LIST<STRING> = TEXT_SPLIT($python_src, "\n")
 LET $python_version: STRING = ""
 LET $python_build: STRING = ""
 FOR $line: STRING IN $python_lines {
-  IF TEXT_MATCH($line, "PYTHON_VERSION=") {
-    LET $kv: LIST<STRING> = TEXT_SPLIT($line, "=")
-    LET $csv: LIST<STRING> = TEXT_SPLIT($kv.1, "\"")
-    $python_version = $csv.0
+  IF TEXT_MATCH($line, "version: \"") {
+    LET $csv: LIST<STRING> = TEXT_SPLIT($line, "\"")
+    $python_version = $csv.1
   }
-  IF TEXT_MATCH($line, "PYTHON_BUILD=") {
-    LET $kvb: LIST<STRING> = TEXT_SPLIT($line, "=")
-    LET $csvb: LIST<STRING> = TEXT_SPLIT($kvb.1, "\"")
-    $python_build = $csvb.0
+  IF TEXT_MATCH($line, "build: \"") {
+    LET $csvb: LIST<STRING> = TEXT_SPLIT($line, "\"")
+    $python_build = $csvb.1
   }
 }
 IF $python_version == "" {
-  FAIL "pre-render hook: PYTHON_VERSION not found in examples/python src/main.rs"
+  FAIL "pre-render hook: version field not found in examples/python src/main.rs"
 }
 IF $python_build == "" {
-  FAIL "pre-render hook: PYTHON_BUILD not found in examples/python src/main.rs"
+  FAIL "pre-render hook: build field not found in examples/python src/main.rs"
 }
 
 LET $python_app_src: STRING = READ "examples/python/container/app.py"

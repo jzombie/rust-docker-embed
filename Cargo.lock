@@ -581,7 +581,17 @@ version = "0.1.0-alpha"
 dependencies = [
  "docker-embed",
  "docker-embed-extras",
+ "docker-embed-python-interpreter-service-macros",
  "oxdock",
+]
+
+[[package]]
+name = "docker-embed-python-interpreter-service-macros"
+version = "0.1.0-alpha"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]

@@ -3,7 +3,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use docker_embed::docker_embed;
-use docker_embed_python_interpreter_service::PythonInterpreter;
+use docker_embed_python_interpreter_service::{PythonInterpreter, embed_python};
 
 docker_embed! {
     name: Assets,
@@ -14,23 +14,23 @@ docker_embed! {
 }
 
 // The Python version compiled into this binary: the
-// PYTHON_VERSION / PYTHON_BUILD pair below is the switch.
-// Change it (to a version/build that exists in that
+// version/build fields below are the switch. Change
+// them (to a version/build that exists in that
 // python-build-standalone release series) and rebuild.
-// Its staging slot is a sibling of Assets' slot, not nested
+// packages bundles third-party compiled wheels
+// (orjson, msgpack), proving cross-platform wheel
+// selection in the test below: a wrong-platform wheel
+// fails to import. Delete the packages field for a
+// stdlib-only tree.
+// Its staging slot (derived from name/version/build by
+// the macro) is a sibling of Assets' slot, not nested
 // inside it: embeds gather recursively, so nesting would
 // sweep this tarball into Assets as well.
-docker_embed! {
+embed_python! {
     name: Py313,
-    context: "container-python",
-    dest: "dist",
-    out_dir: "container-artifacts/python-3.13.18-20261215/{{ env:OXDOCK_PYTHON_TRIPLE }}",
-    build_args: [
-        "PYTHON_VERSION=3.13.18",
-        "PYTHON_BUILD=20261215",
-        "PYTHON_TRIPLE={{ env:OXDOCK_PYTHON_TRIPLE }}",
-    ],
-    inherit_env: [OXDOCK_PYTHON_TRIPLE],
+    version: "3.13.18",
+    build: "20261215",
+    packages: ["orjson==3.13.0", "msgpack==1.2.4"],
 }
 
 fn main() -> ExitCode {
@@ -97,11 +97,23 @@ mod tests {
     fn embedded_python_runs_a_script() {
         let python = PythonInterpreter::instantiate::<Py313>().expect("instantiate Py313");
         let script = python.root().join("version.py");
-        std::fs::write(&script, "import sys; print(sys.version)\n").expect("write script");
+        std::fs::write(
+            &script,
+            "import sys, msgpack, orjson\nprint(sys.version)\nprint(orjson.loads(b'{\"wheel\": true}'))\nprint(msgpack.unpackb(msgpack.packb({'wheel': 2})))\n",
+        )
+        .expect("write script");
         let mut output = python.run(&script, &[]).expect("run script");
         let stdout = output.stdout_string().expect("stdout");
         let stderr = output.stderr_string().unwrap_or_default();
         assert_eq!(output.exit_code, 0, "{stderr}");
         assert!(stdout.contains("3.13.18"), "wrong version ran: {stdout}");
+        assert!(
+            stdout.contains("{'wheel': True}"),
+            "bundled orjson wheel did not import/run: {stdout}"
+        );
+        assert!(
+            stdout.contains("{'wheel': 2}"),
+            "bundled msgpack wheel did not import/run: {stdout}"
+        );
     }
 }

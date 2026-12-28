@@ -5,13 +5,14 @@
 //! extracts an embedded tarball to a fresh temp directory
 //! and spawns it natively. Which Python version gets
 //! compiled into a binary is the caller's decision: declare
-//! a `docker_embed!` asset in your own crate (against a
-//! copy of this crate's `container/Dockerfile`, with your
-//! chosen `PYTHON_VERSION` / `PYTHON_BUILD` build args) and
-//! hand the asset struct type to
-//! [`PythonInterpreter::instantiate`]. To customize the
-//! build steps (for example pip-installing packages into
-//! the embedded tree), check in your own container
+//! it with [`embed_python`] in your own crate (name,
+//! version, build, optional packages) and hand the asset
+//! struct type to [`PythonInterpreter::instantiate`].
+//! Third-party wheels bundle through the macro's
+//! `packages` list (standard requirement strings, resolved
+//! per target triple at build time). To customize the
+//! build steps beyond that, declare a generic
+//! `docker_embed!` asset against your own container
 //! directory instead and publish the triple with
 //! [`publish_python_triple`]. Each call extracts
 //! a fresh, isolated tree, and
@@ -42,6 +43,8 @@ use std::path::{Path, PathBuf};
 use docker_embed_extras::oxdock::{
     ExecOutput, GuardedPath, GuardedTempDir, SpawnedExec, command_path, oxdock_spawn,
 };
+
+pub use docker_embed_python_interpreter_service_macros::embed_python;
 
 #[cfg(test)]
 use docker_embed_extras::{flate2, tar};

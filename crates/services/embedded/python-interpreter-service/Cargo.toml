@@ -11,4 +11,5 @@ categories = ["api-bindings"]
 [dependencies]
 docker-embed.workspace = true
 docker-embed-extras = { workspace = true, features = ["python", "vite-dev"] }
+docker-embed-python-interpreter-service-macros.workspace = true
 oxdock.workspace = true
