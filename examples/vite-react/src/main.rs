@@ -12,10 +12,10 @@
 //!   Node.js at runtime.
 //! - Debug (`cargo run`): nothing is embedded and Docker does not
 //!   build at compile time. The binary builds and runs the Vite
-//!   dev server in a Docker container directly (live `container/`
+//!   dev server in a Docker container directly (live `embedded-app/`
 //!   sources bind-mounted) via `docker-embed-vite-dev-service`,
 //!   and proxies its own port to it, HMR included. Edits under
-//!   `container/` hot-reload with no restart and no host Node.js.
+//!   `embedded-app/` hot-reload with no restart and no host Node.js.
 
 use std::path::Path;
 
@@ -32,7 +32,7 @@ use docker_embed_tiny_http_service::serve_router_on_all;
 #[cfg(not(debug_assertions))]
 docker_embed! {
     name: Assets,
-    context: "container",
+    context: "embedded-app",
     out_dir: "container-artifacts",
     assert_contains: ("index.html", "<div id=\"root\">"),
 }
@@ -119,7 +119,7 @@ fn main() {
         let config = docker_embed_vite_dev_service::ViteDevConfig::new(
             env!("CARGO_PKG_NAME"),
             Path::new(env!("CARGO_MANIFEST_DIR")),
-            Path::new("container"),
+            Path::new("embedded-app"),
             &bound,
         );
         match docker_embed_vite_dev_service::start(&config) {

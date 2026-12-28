@@ -15,7 +15,7 @@ cargo run -p docker-embed-minimal-example
 
 ## The three pieces
 
-`container/Dockerfile` — builds nothing, just exports two files:
+`embedded-app/Dockerfile` — builds nothing, just exports two files:
 
 ```dockerfile
 FROM scratch AS build
@@ -33,7 +33,7 @@ use docker_embed::docker_embed;
 
 docker_embed! {
     name: Assets,
-    context: "container",
+    context: "embedded-app",
     dest: "dist",
     out_dir: "container-artifacts",
     assert_contains: ("hello.txt", "hello from docker"),
@@ -45,15 +45,15 @@ fn main() {
 }
 ```
 
-`build.rs` — one line so new files in `container/` are noticed:
+`build.rs` — one line so new files in `embedded-app/` are noticed:
 
 ```rust
 fn main() {
-    docker_embed::watch("container");
+    docker_embed::watch("embedded-app");
 }
 ```
 
-Edit `container/hello.txt` and run again: the bytes printed
+Edit `embedded-app/hello.txt` and run again: the bytes printed
 change, with no manual steps. Delete `container-artifacts/` and
 run again: Docker rebuilds from scratch. Leave everything alone
 and run again: Docker is skipped and the staged files are reused.

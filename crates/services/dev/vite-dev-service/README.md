@@ -31,7 +31,7 @@ container; no separately started Vite and no Compose file are
 involved, and no host Node.js is needed in either mode.
 
 The convention it expects is deliberately small: Dockerfile at
-`<manifest_dir>/container/Dockerfile`, a `build` stage with the
+`<manifest_dir>/embedded-app/Dockerfile`, a `build` stage with the
 app in `/app`, Vite on port 5173 inside
 the container (`DEFAULT_DEV_PORT`); on the host Docker
 publishes it on a reserved internal loopback port. Your
@@ -56,7 +56,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _dev = start(&ViteDevConfig::new(
         env!("CARGO_PKG_NAME"),
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")),
-        std::path::Path::new("container"),
+        std::path::Path::new("embedded-app"),
         &endpoints,
     ))?;
     Ok(())

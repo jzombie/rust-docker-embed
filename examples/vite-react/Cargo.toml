@@ -10,8 +10,8 @@ include = [
     "build.rs",
     "README.md",
     "assets/**/*",
-    "container/*",
-    "container/**/*",
+    "embedded-app/*",
+    "embedded-app/**/*",
     "container-artifacts/*",
     "container-artifacts/**/*",
 ]

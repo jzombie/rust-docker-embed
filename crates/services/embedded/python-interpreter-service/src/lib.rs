@@ -56,7 +56,7 @@ use docker_embed_extras::{flate2, tar};
 /// The canonical parameterized Python container file,
 /// embedded so caller build scripts can materialize it
 /// without a workspace checkout path.
-const CONTAINER_DOCKERFILE: &str = include_str!("../container/Dockerfile");
+const CONTAINER_DOCKERFILE: &str = include_str!("../embedded-app/Dockerfile");
 
 /// Prepare the caller's local Python Docker context and
 /// asset-triple environment for a `docker_embed!`
@@ -64,7 +64,7 @@ const CONTAINER_DOCKERFILE: &str = include_str!("../container/Dockerfile");
 ///
 /// Call this from your `build.rs` (build-depending on this
 /// crate). It:
-/// - writes this crate's `container/Dockerfile` to
+/// - writes this crate's `embedded-app/Dockerfile` to
 ///   `container-python/Dockerfile` in your crate root,
 ///   rewriting only when the content changed, and emits the
 ///   rerun directives that refresh it when it does;
@@ -77,7 +77,7 @@ const CONTAINER_DOCKERFILE: &str = include_str!("../container/Dockerfile");
 /// The generated `container-python/Dockerfile` is managed
 /// by this helper: edits there are overwritten on the next
 /// build-script run. To customize the build steps, check
-/// in your own container directory and call
+/// in your own embedded-app directory and call
 /// `docker_embed::watch` on it plus
 /// [`publish_python_triple`] instead.
 ///
@@ -109,7 +109,7 @@ pub fn prepare_python_container() -> io::Result<PathBuf> {
 /// the published triple.
 ///
 /// Call this from your `build.rs` (build-depending on this
-/// crate) when you check in your own container directory
+/// crate) when you check in your own embedded-app directory
 /// instead of using [`prepare_python_container`]'s managed
 /// one: watch that directory with `docker_embed::watch`,
 /// then publish the triple here. The triple is `TARGET`
@@ -169,7 +169,7 @@ impl PythonInterpreter {
     /// symlink targets). A failed extraction cleans up after
     /// itself. Only instantiate tarballs from trusted builds
     /// (for example your own `docker_embed!` declaration
-    /// against this crate's `container/Dockerfile`, which
+    /// against this crate's `embedded-app/Dockerfile`, which
     /// repacks a python-build-standalone distribution without
     /// its top-level directory), and every call unpacks a
     /// fresh, isolated tree. Locating the interpreter

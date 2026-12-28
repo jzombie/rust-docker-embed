@@ -12,7 +12,7 @@ use docker_embed_python_interpreter_service::{PythonInterpreter, embed_python};
 
 docker_embed! {
     name: Assets,
-    context: "container",
+    context: "embedded-app",
     dest: "dist",
     out_dir: "container-artifacts/app",
     assert_contains: ("app.py", "HTTPServer"),

@@ -1,5 +1,5 @@
 // Browser-side glue between the page's WebSocket and the Rust/WASM
-// Muxio client (container/wasm-client).
+// Muxio client (embedded-app/wasm-client).
 //
 // The browser owns the socket; Muxio's WASM static bridge expects
 // JavaScript to pump bytes both ways:

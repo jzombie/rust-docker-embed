@@ -52,7 +52,7 @@ const MAX_TRACKED_FILE_BYTES: u64 = 32 * 1024 * 1024;
 /// - `manifest_dir`: consumer crate root used to derive
 ///   fingerprint anchors from its Dockerfile.
 /// - `None` selects the legacy whole-context anchor; unit
-///   tests pass it so the crate's own `container/` doctest
+///   tests pass it so the crate's own `embedded-app/` doctest
 ///   fixture cannot change the expected script.
 fn generate_tokens(norm: &Normalized, manifest_dir: Option<&Path>) -> TokenStream2 {
     let span = Span::call_site();

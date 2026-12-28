@@ -9,8 +9,8 @@ include = [
     "src/**/*",
     "build.rs",
     "README.md",
-    "container/*",
-    "container/**/*",
+    "embedded-app/*",
+    "embedded-app/**/*",
     "container-artifacts/*",
     "container-artifacts/**/*",
 ]

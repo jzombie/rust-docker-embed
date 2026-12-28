@@ -2,7 +2,7 @@ use docker_embed::docker_embed;
 
 docker_embed! {
     name: Assets,
-    context: "container",
+    context: "embedded-app",
     dest: "dist",
     out_dir: "container-artifacts",
     assert_contains: ("hello.txt", "hello from docker"),

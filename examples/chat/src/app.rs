@@ -89,7 +89,7 @@ pub fn run() -> std::process::ExitCode {
             "Dev mode: proxying {url} to the Vite dev server at \
              127.0.0.1:{dev_port} (live reload on)"
         );
-        println!("Edit files under container/frontend/ and watch the browser update.");
+        println!("Edit files under embedded-app/frontend/ and watch the browser update.");
     } else {
         println!("Serving the embedded Vite app at {url}");
     }

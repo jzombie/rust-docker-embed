@@ -14,7 +14,7 @@
 //! container lifecycle; all HTTP serving stays with tiny-http-service.
 //!
 //! The convention is deliberately small: the Dockerfile is
-//! `<manifest_dir>/container/Dockerfile`, its `build` stage has the app in
+//! `<manifest_dir>/embedded-app/Dockerfile`, its `build` stage has the app in
 //! `/app`, `npm run dev` starts Vite, and the frontend directory is
 //! bind-mounted over `/app` for live reload.
 //!
@@ -57,7 +57,7 @@ pub struct ViteDevConfig<'a> {
     /// site).
     pub manifest_dir: &'a Path,
     /// Frontend directory relative to `manifest_dir`, bind-mounted at
-    /// `/app` (for example `container` or `container/frontend`).
+    /// `/app` (for example `container` or `embedded-app/frontend`).
     pub frontend_dir: &'a Path,
     /// The runner's bound endpoints, borrowed from the
     /// caller (who binds them before calling [`start`]).
@@ -131,7 +131,7 @@ pub fn start(config: &ViteDevConfig) -> Result<ViteDevServer, String> {
     let dev_port = ephemeral_loopback_port()
         .map_err(|err| format!("failed to reserve an internal dev port: {err}"))?;
 
-    let context_dir = config.manifest_dir.join("container");
+    let context_dir = config.manifest_dir.join("embedded-app");
     let frontend_dir = config.manifest_dir.join(config.frontend_dir);
     if !context_dir.join("Dockerfile").is_file() || !frontend_dir.is_dir() {
         return Err(format!(
