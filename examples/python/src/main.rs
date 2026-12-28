@@ -1,8 +1,13 @@
 use std::io::Write;
-use std::process::ExitCode;
+use std::net::SocketAddr;
 use std::time::Duration;
 
+use clap::Parser;
 use docker_embed::docker_embed;
+use docker_embed::endpoints::{
+    EndpointArgs, ExposedEndpoint, ephemeral_loopback_port, wait_until_accepting,
+};
+use docker_embed_extras::clap;
 use docker_embed_python_interpreter_service::{PythonInterpreter, embed_python};
 
 docker_embed! {
@@ -35,34 +40,97 @@ embed_python! {
     packages: ["orjson==3.13.0", "msgpack==1.2.4"],
 }
 
-fn main() -> ExitCode {
+/// Runner endpoint flags are the shared
+/// `docker_embed::endpoints::EndpointArgs` interface every
+/// serving binary flattens in; everything else forwards
+/// to app.py (whose `argv[1]`, when present, is its port).
+#[derive(Parser)]
+#[command(version, about = "Serve the embedded Python HTTP app")]
+struct Args {
+    #[command(flatten)]
+    endpoints: EndpointArgs,
+
+    /// Arguments forwarded to app.py after the endpoint flags
+    #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+    forwarded: Vec<String>,
+}
+
+fn main() -> std::process::ExitCode {
+    let args = Args::parse();
+    // Runner binds first (fail fast on EADDRINUSE and on
+    // any inner this binary does not expose), exactly the
+    // declared mappings; with none, app.py keeps its own
+    // default bind below.
+    let exposed = [ExposedEndpoint::named(5000, "web")];
+    let bound = match args.endpoints.bind_exposed(&exposed, None) {
+        Ok(bound) => bound,
+        Err(err) => {
+            eprintln!("failed to bind endpoint mapping: {err}");
+            return std::process::ExitCode::FAILURE;
+        }
+    };
+
     let python = match PythonInterpreter::instantiate::<Py313>() {
         Ok(python) => python,
         Err(err) => {
             eprintln!("failed to instantiate the embedded Python interpreter: {err}");
-            return ExitCode::FAILURE;
+            return std::process::ExitCode::FAILURE;
         }
     };
     println!("embedded Python tree: {}", python.root().display());
 
     let Some(script) = Assets::get("dist/app.py") else {
         eprintln!("embedded app script (dist/app.py) is missing");
-        return ExitCode::FAILURE;
+        return std::process::ExitCode::FAILURE;
     };
     let app_path = python.root().join("app.py");
     if let Err(err) = std::fs::write(&app_path, &script.data) {
         eprintln!("failed to write the app script: {err}");
-        return ExitCode::FAILURE;
+        return std::process::ExitCode::FAILURE;
     }
 
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let mut child = match python.spawn(&app_path, &args) {
+    // Mapped: app.py binds a host-reserved internal
+    // loopback port (argv[1]) and the runner forwards its
+    // claimed sockets to it. Unmapped: args forward
+    // untouched and app.py binds its default port.
+    let mut spawn_args = args.forwarded;
+    let internal_addr = if bound.primary().is_some() {
+        match ephemeral_loopback_port() {
+            Ok(port) => {
+                spawn_args.insert(0, port.to_string());
+                Some(SocketAddr::from(([127, 0, 0, 1], port)))
+            }
+            Err(err) => {
+                eprintln!("failed to reserve an internal port: {err}");
+                return std::process::ExitCode::FAILURE;
+            }
+        }
+    } else {
+        None
+    };
+    let mut child = match python.spawn(&app_path, &spawn_args) {
         Ok(child) => child,
         Err(err) => {
             eprintln!("failed to run the embedded Python interpreter: {err}");
-            return ExitCode::FAILURE;
+            return std::process::ExitCode::FAILURE;
         }
     };
+    if let Some(target) = internal_addr {
+        // Proxying starts only once app.py accepts, so the
+        // first user connection is not refused while the
+        // interpreter is still starting.
+        if !wait_until_accepting(target, Duration::from_secs(10)) {
+            eprintln!("embedded Python did not start accepting on {target}");
+            return std::process::ExitCode::FAILURE;
+        }
+        for endpoint in bound.endpoints() {
+            println!(
+                "mapped http://{} -> internal {target} (embedded Python)",
+                endpoint.addr()
+            );
+            endpoint.start_proxy(target);
+        }
+    }
 
     // The script is a long-lived server whose output is captured
     // to temp files by the spawn: drain whatever new lines have
@@ -85,7 +153,7 @@ fn main() -> ExitCode {
             shown_err = text.len();
         }
         if let Some(code) = child.try_wait() {
-            return ExitCode::from(code as u8);
+            return std::process::ExitCode::from(code as u8);
         }
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -173,52 +241,43 @@ mod tests {
 
     #[test]
     fn embedded_app_uses_bundled_wheels() {
-        use std::time::Instant;
-
         let python = PythonInterpreter::instantiate::<Py313>().expect("instantiate Py313");
         let script = Assets::get("dist/app.py").expect("embedded app.py");
         let app_path = python.root().join("app.py");
         std::fs::write(&app_path, &script.data).expect("write app.py");
-        // Port 0: the OS assigns a free port, avoiding the
-        // default 5000 (bound by macOS AirPlay Receiver) and
-        // collisions with parallel runs. The app prints the
-        // assigned port on startup; read it back below.
-        let mut server = ServerGuard(
+
+        // Runner-owned external socket (the `-p 0:web`
+        // equivalent): bound here on an OS-assigned
+        // loopback port, forwarded to app.py's reserved
+        // internal port. Nothing touches app.py's default
+        // 5000 (bound by macOS AirPlay Receiver).
+        let endpoint_args =
+            EndpointArgs::try_parse_from(["prog", "-p", "0:web"]).expect("parse -p 0:web");
+        let bound = endpoint_args
+            .bind_exposed(&[ExposedEndpoint::named(5000, "web")], None)
+            .expect("bind mappings");
+        let internal_port = ephemeral_loopback_port().expect("reserve internal port");
+        let target = SocketAddr::from(([127, 0, 0, 1], internal_port));
+
+        let server = ServerGuard(
             python
-                .spawn(&app_path, &["0".to_string()])
+                .spawn(&app_path, &[internal_port.to_string()])
                 .expect("spawn app"),
         );
-
-        let marker = "serving on http://127.0.0.1:";
-        let deadline = Instant::now() + Duration::from_secs(15);
-        let port: u16 = loop {
-            if server.0.try_wait().is_some() {
-                panic!(
-                    "app exited before serving: {}",
-                    server.0.stderr_string().unwrap_or_default()
-                );
-            }
-            if let Ok(text) = server.0.stdout_string()
-                && let Some(at) = text.rfind(marker)
-            {
-                let digits: String = text[at + marker.len()..]
-                    .chars()
-                    .take_while(|ch| ch.is_ascii_digit())
-                    .collect();
-                if let Ok(port) = digits.parse() {
-                    break port;
-                }
-            }
-            assert!(
-                Instant::now() < deadline,
-                "app did not start serving: {}",
-                server.0.stderr_string().unwrap_or_default()
-            );
-            std::thread::sleep(Duration::from_millis(50));
-        };
+        assert!(
+            wait_until_accepting(target, Duration::from_secs(15)),
+            "app did not start serving: {}",
+            server.0.stderr_string().unwrap_or_default()
+        );
+        bound
+            .primary()
+            .expect("primary endpoint")
+            .start_proxy(target);
+        let port = bound.addr().expect("outer addr").port();
 
         // orjson's compact separators have no spaces; stdlib json
-        // would produce {"ok": true} instead.
+        // would produce {"ok": true} instead. Both exchanges go
+        // to the runner-bound outer port, through the proxy.
         let health = http_exchange(
             port,
             b"GET /healthz HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",

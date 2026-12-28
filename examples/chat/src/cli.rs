@@ -1,4 +1,5 @@
 use clap::Parser;
+use docker_embed::endpoints::EndpointArgs;
 use docker_embed_extras::clap;
 
 pub(crate) const DEFAULT_HOST: &str = "127.0.0.1";
@@ -20,13 +21,11 @@ server in Docker and proxies to it (HMR included) while still answering /rpc, \
 so frontend edits live-reload against this Rust service."
 )]
 pub struct Opts {
-    /// Address to bind
-    #[arg(long, default_value_t = DEFAULT_HOST.to_string())]
-    pub host: String,
-
-    /// Port to listen on
-    #[arg(long, default_value_t = DEFAULT_PORT)]
-    pub port: u16,
+    /// Runner endpoint flags (`-p`/`--listen`), the shared
+    /// interface every serving binary presents; with none,
+    /// binds DEFAULT_HOST:DEFAULT_PORT.
+    #[command(flatten)]
+    pub endpoints: EndpointArgs,
 
     /// Do not open a web browser (the URL is still printed)
     #[arg(long = "no-open", conflicts_with = "open")]
@@ -39,8 +38,4 @@ pub struct Opts {
     /// List the embedded files and exit
     #[arg(long)]
     pub list: bool,
-
-    /// Host port for the Vite dev server (debug builds only)
-    #[arg(long = "dev-port", value_name = "PORT", default_value_t = docker_embed_vite_dev_service::DEFAULT_DEV_PORT)]
-    pub dev_port: u16,
 }

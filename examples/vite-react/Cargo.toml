@@ -18,7 +18,7 @@ include = [
 publish.workspace = true
 
 [dependencies]
-docker-embed.workspace = true
+docker-embed = { workspace = true, features = ["net", "net-cli"] }
 docker-embed-extras = { workspace = true, features = ["tiny-http", "proxy", "vite-dev", "cli"] }
 docker-embed-tiny-http-service = { workspace = true, features = ["proxy"] }
 docker-embed-vite-dev-service.workspace = true

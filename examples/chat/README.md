@@ -74,9 +74,10 @@ src/                        the Rust binary: server, routes, CLI, chat state
   [`docker-embed-vite-dev-service`](../../crates/services/dev/vite-dev-service/README.md);
   Ctrl-C stops both the proxy and the container.
 
-Options: `--host`, `--port` (default 3000), `--no-open`, `--list`
-(what's embedded; release builds only), `--dev-port` (debug
-only), `--help`.
+Options: `-p`/`--listen` (default 127.0.0.1:3000), `--no-open`, `--list`
+(what's embedded; release builds only), `--help`. In debug
+mode the dev container sits on a reserved internal port
+behind the public one (no flag).
 
 ## Prerequisites
 

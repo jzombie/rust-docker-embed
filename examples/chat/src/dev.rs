@@ -1,14 +1,16 @@
 use std::path::Path;
 
+use docker_embed::endpoints::BoundEndpoints;
 use docker_embed_vite_dev_service::ViteDevServer;
 
-use crate::cli::Opts;
-
-/// Bring the Dockerized Vite dev server up (debug builds only).
-/// It lives until the returned handle drops (which removes the
-/// container); Ctrl-C goes to the whole foreground process group,
-/// container included.
-pub(crate) fn start_dev_server(opts: &Opts) -> Result<Option<ViteDevServer>, String> {
+/// Bring the Dockerized Vite dev server up (debug builds only),
+/// handing it the runner's bound endpoints (the public port
+/// derives from them). It lives until the returned handle drops
+/// (which removes the container); Ctrl-C goes to the whole
+/// foreground process group, container included.
+pub(crate) fn start_dev_server(
+    endpoints: &BoundEndpoints,
+) -> Result<Option<ViteDevServer>, String> {
     if !cfg!(debug_assertions) {
         return Ok(None);
     }
@@ -18,8 +20,7 @@ pub(crate) fn start_dev_server(opts: &Opts) -> Result<Option<ViteDevServer>, Str
         env!("CARGO_PKG_NAME"),
         manifest_dir,
         Path::new("container/frontend"),
-        opts.port,
-        opts.dev_port,
+        endpoints,
     );
     // The contract and extras crates sit outside the Docker
     // context; the WASM stage reads the workspace root as the

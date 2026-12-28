@@ -38,6 +38,9 @@ pub trait EmbeddedAssets {
 #[cfg(feature = "cli")]
 pub mod clean;
 
+#[cfg(feature = "net")]
+pub mod endpoints;
+
 use std::path::Path;
 
 /// Emit the `cargo:rerun-if-changed=<path>` line for `path`.

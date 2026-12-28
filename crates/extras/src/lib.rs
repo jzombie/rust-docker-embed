@@ -11,7 +11,8 @@
 //! Muxio crates the shared contract and WASM client use, plus
 //! `bitcode` (contract serialization) and `js-sys`/`wasm-bindgen`/
 //! `wasm-bindgen-futures` (WASM client);
-//! `vite-dev`: `oxdock`; `cli`/`chrono`/`open`: `clap`/`chrono`/
+//! `vite-dev`: `oxdock`;
+//! `cli`/`chrono`/`open`: `clap`/`chrono`/
 //! `open`; `python`: `flate2`/`tar`; `test-util`: `tempfile`). The
 //! service crates depend on
 //! this crate for those dependencies, so a consuming binary takes

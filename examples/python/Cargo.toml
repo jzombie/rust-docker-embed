@@ -6,7 +6,8 @@ description = "Python stdlib HTTP app embedded via docker-embed and run by the e
 publish.workspace = true
 
 [dependencies]
-docker-embed.workspace = true
+docker-embed = { workspace = true, features = ["net", "net-cli"] }
+docker-embed-extras = { workspace = true, features = ["cli"] }
 docker-embed-python-interpreter-service.workspace = true
 
 [build-dependencies]

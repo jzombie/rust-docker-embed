@@ -1,4 +1,4 @@
-//! Shared on-disk locations for docker-embed.
+//! Shared definitions for docker-embed.
 //!
 //! This crate is the single definition of every name the rest of
 //! the workspace agrees on:
@@ -13,12 +13,22 @@
 //!   export, and it is stripped before embedding.
 //! - `IMAGE_TAG_MARKER`: substring every default image tag
 //!   carries (`<package>-docker-embed-<name>`).
+//! - The [`endpoints`] module: runner endpoint mapping
+//!   (`-p`/`--listen` parsing, `std`-only socket binding,
+//!   proxying to spawned children), shared by the facade
+//!   and the service crates so none of them pull a
+//!   networking stack for port assignment.
 //!
 //! The proc-macro crate cannot export constants to its callers,
 //! and the facade crate cannot be a dependency of the macro
 //! crate, so the definitions live here for both to share. Docs,
 //! templates, and downstream `docker_embed!` invocations still
 //! spell the names out; they must match these values.
+
+/// Runner endpoint mapping: Docker-style `-p`/`--listen`
+/// values, physical socket binding, and forwarding to
+/// spawned children. Pure `std`; see the module docs.
+pub mod endpoints;
 
 /// Per-crate scratch export directory.
 ///

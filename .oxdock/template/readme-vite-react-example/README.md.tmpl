@@ -9,7 +9,7 @@ mode.
 ```sh
 cargo run -p docker-embed-vite-react-example            # debug: live dev server, hot reload
 cargo run -p docker-embed-vite-react-example --release  # release: embedded app
-cargo run -p docker-embed-vite-react-example -- --port 8080
+cargo run -p docker-embed-vite-react-example -- -p 8080:3000
 ```
 
 Open http://127.0.0.1:3000 either way.
@@ -41,7 +41,10 @@ build.rs          watches container/ so edits trigger rebuilds
 The serving and dev-container pieces are shared crates, so this
 example stays small: [`docker-embed-tiny-http-service`](../../crates/services/embedded/tiny-http-service/README.md)
 serves and proxies, [`docker-embed-vite-dev-service`](../../crates/services/dev/vite-dev-service/README.md)
-runs the dev container. `--dev-port` overrides the host port the
-dev server is published on in debug mode.
+runs the dev container. Port flags are the shared
+`-p`/`--listen` interface (`docker_embed::endpoints`):
+with none, the binary binds 127.0.0.1:3000. In debug mode
+the dev container is published on a reserved internal
+port behind that public port (no flag).
 
 {{ $files.shared.footer }}

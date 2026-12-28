@@ -34,8 +34,10 @@ The first build needs Docker (`container-python/` downloads
 the Python distribution from GitHub releases; `container/`
 just exports `app.py`); later builds reuse the staged
 `container-artifacts/` trees while their fingerprints match the
-container inputs. Script arguments after `--` are forwarded to
-the Python app.
+container inputs. Port flags are the binary's own shared
+`-p`/`--listen` interface (`docker_embed::endpoints`),
+bound by the runner and forwarded to the app's internal
+port; remaining arguments forward to the Python app.
 
 ## Switching Python versions
 

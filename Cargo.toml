@@ -94,6 +94,8 @@ required-features = ["cli"]
 [features]
 default = ["cli"]
 cli = ["dep:docker-embed-extras", "docker-embed-extras/cli"]
+net = []
+net-cli = ["dep:docker-embed-extras", "docker-embed-extras/cli", "net"]
 
 [dependencies]
 docker-embed-extras = { workspace = true, optional = true }
@@ -102,4 +104,4 @@ docker-embed-shared.workspace = true
 oxdock.workspace = true
 
 [dev-dependencies]
-docker-embed-extras = { workspace = true, features = ["test-util"] }
+docker-embed-extras = { workspace = true, features = ["test-util", "cli"] }

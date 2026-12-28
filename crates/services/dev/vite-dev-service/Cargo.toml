@@ -10,6 +10,7 @@ categories = ["development-tools", "virtualization", "web-programming"]
 
 [dependencies]
 docker-embed-extras = { workspace = true, features = ["vite-dev"] }
+docker-embed-shared.workspace = true
 # Direct facade dependency: `oxdock_exec!`/`oxdock_spawn!` expansions
 # resolve `::oxdock::...` absolutely, which requires the facade in
 # this crate's extern prelude (the extras re-export alone is not enough).
