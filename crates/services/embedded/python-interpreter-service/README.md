@@ -71,8 +71,14 @@ Runtime needs no package manager, no virtualenv, and no
 `PYTHONPATH` plumbing; scripts just import the packages.
 
 ```rust,ignore
-// In your embed_python! declaration:
-packages: ["flask==3.1.0", "requests[socks]==2.32.3"],
+use docker_embed_python_interpreter_service::embed_python;
+
+embed_python! {
+    name: Py313,
+    version: "<version>",
+    build: "<build>",
+    packages: ["flask==3.1.0", "requests[socks]==2.32.3"],
+}
 ```
 
 - Resolution is binary-wheel only (`--only-binary :all:`): a
