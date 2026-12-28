@@ -14,7 +14,8 @@
 #   python.version, python.build: the version / build
 #     fields in the Py313 embed_python! declaration in
 #     examples/python/src/main.rs.
-#   vite.dev_port: DEFAULT_DEV_PORT in the vite dev service.
+#   vite.dev_port: DEFAULT_DEV_PORT in the vite dev
+#     service's constants module.
 #   python.example_port: PORT in the python example app.
 # It also regenerates each crate template's values.json: the
 # crates are enumerated from [workspace] members in the root
@@ -154,7 +155,7 @@ IF $python_example_port == "" {
   FAIL "pre-render hook: PORT not found in python example app.py"
 }
 
-LET $vite_src: STRING = READ "crates/services/dev/vite-dev-service/src/lib.rs"
+LET $vite_src: STRING = READ "crates/services/dev/vite-dev-service/src/constants.rs"
 LET $vite_lines: LIST<STRING> = TEXT_SPLIT($vite_src, "\n")
 LET $vite_dev_port: STRING = ""
 FOR $vline: STRING IN $vite_lines {
@@ -166,7 +167,7 @@ FOR $vline: STRING IN $vite_lines {
   }
 }
 IF $vite_dev_port == "" {
-  FAIL "pre-render hook: DEFAULT_DEV_PORT not found in vite-dev-service src/lib.rs"
+  FAIL "pre-render hook: DEFAULT_DEV_PORT not found in vite-dev-service src/constants.rs"
 }
 
 LET $render_ver: STRING = RUN ["oxdock-render", "--version"]
