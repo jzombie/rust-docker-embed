@@ -1,11 +1,5 @@
 # Rust Docker Embed
 
-> [!WARNING]
-> **Early alpha:** This project is under active development, and
-> documentation may be incomplete or incorrect. It is being published
-> early to test the CI and release pipeline, which may not yet be
-> fully operational.
-
 **Docker in development, one binary without Docker at runtime.**
 
 `docker-embed` builds your assets in Docker during `cargo build`
@@ -22,6 +16,12 @@ proxying, RPC, and embedded Python.
    Node.js, Python, or extra files on disk. Downstream crate
    builds can skip Docker too if you ship
    `container-artifacts/` (see [Publishing](docs/publishing.md)).
+
+> [!WARNING]
+> **Early alpha:** This project is under active development, and
+> documentation may be incomplete or incorrect. It is being published
+> early to test the CI and release pipeline, which may not yet be
+> fully operational.
 
 **Contents:**
 
