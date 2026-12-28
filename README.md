@@ -12,7 +12,8 @@ and embeds them inside your Rust executable.
 proxying, RPC, and embedded Python.
 
 1. **Docker in development:** `cargo run` can run dev containers
-   (such as Vite with HMR) while you edit; `cargo build` runs
+   (such as Vite serving React, with HMR reloading during
+   development) while you edit; `cargo build` runs
    `docker build` during macro expansion and blocks until it
    finishes.
 2. **Ship a binary without Docker:** Release executables carry
