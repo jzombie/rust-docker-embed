@@ -14,6 +14,7 @@
 
 IMPORT [STD, MARKDOWN];
 INHERIT_ENV [PREBUILD_LEG_PACKAGE, PREBUILD_LEG_TRIPLE, PREBUILD_LEG_KIND, GITHUB_STEP_SUMMARY];
+IMPORT ["../../../.oxdock/lib/cargo_workspace.oxfile" AS CARGO_WORKSPACE];
 WORKSPACE LOCAL;
 
 LET $kind: STRING = TEXT_TRIM(env:PREBUILD_LEG_KIND);
@@ -63,56 +64,18 @@ IF $kind == "target" {
 # - Doctests leg: staging anywhere in the workspace.
 LET $pattern: STRING = "**/.oxdock_hash";
 IF $kind != "doctests" {
-  # Resolve the package directory through root
-  # `[workspace] members` only: leg packages are members
-  # by construction, and same-named non-member fixtures
-  # must never win the lookup.
-  LET $root_doc: MAP<ANY> = LOAD_TOML("Cargo.toml");
-  LET $ws: MAP<ANY> = $root_doc.workspace;
-  LET $members: LIST<STRING> = ["."];
-  IF HAS_KEY($ws, "members") { $members = $ws.members; }
-  LET $member_dirs: LIST<STRING> = [];
-  FOR $member: STRING IN $members {
-    IF $member == "." {
-      IF !CONTAINS($member_dirs, ".") { LIST_APPEND $member_dirs "."; }
-    }
-    IF $member != "." {
-      LET $member_glob: STRING = TEXT_JOIN([$member, "/Cargo.toml"], "");
-      FOR $member_manifest: STRING IN GLOB($member_glob) {
-        LET $member_dir: STRING = PATH_DIR($member_manifest);
-        IF $member_dir == "" { $member_dir = "."; }
-        IF !CONTAINS($member_dirs, $member_dir) { LIST_APPEND $member_dirs $member_dir; }
-      }
-    }
-  }
-  # Cargo implicitly includes the root package as a member
-  # when the root manifest defines both `[package]` and
-  # `[workspace]`, even if `members` omits `"."`.
-  IF HAS_KEY($root_doc, "package") {
-    IF !CONTAINS($member_dirs, ".") { LIST_APPEND $member_dirs "."; }
-  }
-  LET $pkg_dir: STRING = "";
-  FOR $member_dir: STRING IN $member_dirs {
-    LET $manifest_path: STRING = "Cargo.toml";
-    IF $member_dir != "." {
-      $manifest_path = TEXT_JOIN([$member_dir, "/Cargo.toml"], "");
-    }
-    LET $doc: MAP<ANY> = LOAD_TOML($manifest_path);
-    IF !HAS_KEY($doc, "package") { CONTINUE; }
-    IF $doc.package.name == $pkg {
-      $pkg_dir = $member_dir;
-    }
-  }
-  IF $pkg_dir == "" { FAIL "package not found among workspace members: {{ $pkg }}"; }
+  # Resolve through root `[workspace]` members only
+  # (shared helper, see cargo_workspace.oxfile): leg packages
+  # are members by construction, and same-named
+  # non-member fixtures must never win the lookup.
+  LET $pkg_dir: STRING = CARGO_WORKSPACE::PACKAGE_DIR($pkg);
   IF $pkg_dir != "." {
     $pattern = TEXT_JOIN([$pkg_dir, "/**/.oxdock_hash"], "");
   }
 }
 LET $staging: LIST<PATH> = [];
 FOR $hash: STRING IN GLOB($pattern) {
-  IF TEXT_STARTS_WITH($hash, "target/") { CONTINUE; }
-  IF CONTAINS($hash, "/target/") { CONTINUE; }
-  IF TEXT_STARTS_WITH($hash, ".git/") { CONTINUE; }
+  IF CARGO_WORKSPACE::IS_PRUNED($hash) { CONTINUE; }
   LIST_APPEND $staging PATH_DIR($hash);
 }
 # Empty output fails a package leg (its builds should

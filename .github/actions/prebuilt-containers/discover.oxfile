@@ -9,6 +9,7 @@
 
 IMPORT [STD];
 INHERIT_ENV [PREBUILD_TARGET_TRIPLES, GITHUB_OUTPUT];
+IMPORT ["../../../.oxdock/lib/cargo_workspace.oxfile" AS CARGO_WORKSPACE];
 WORKSPACE LOCAL;
 
 # Collect every workspace package directory.
@@ -19,13 +20,12 @@ WORKSPACE LOCAL;
 LET $manifests: LIST<STRING> = GLOB("**/Cargo.toml");
 LET $pkg_dirs: LIST<STRING> = [];
 FOR $manifest: STRING IN $manifests {
-  # Prune build output and VCS internals wherever they sit.
-  #
-  # - A nested package's `target/` (the fixture test creates
-  #   `examples/minimal/target/`) must not pollute discovery.
-  IF TEXT_STARTS_WITH($manifest, "target/") { CONTINUE; }
-  IF CONTAINS($manifest, "/target/") { CONTINUE; }
-  IF TEXT_STARTS_WITH($manifest, ".git/") { CONTINUE; }
+  # Prune before reading:
+  # - Build output and VCS internals (see `IS_PRUNED`).
+  # - A nested package's `target/` (the fixture test
+  #   creates `examples/minimal/target/`) must not
+  #   pollute discovery.
+  IF CARGO_WORKSPACE::IS_PRUNED($manifest) { CONTINUE; }
   LET $doc: MAP<ANY> = LOAD_TOML($manifest);
   IF !HAS_KEY($doc, "package") { CONTINUE; }
   LET $dir: STRING = PATH_DIR($manifest);
@@ -33,56 +33,17 @@ FOR $manifest: STRING IN $manifests {
   LIST_APPEND $pkg_dirs $dir;
 }
 
-# Resolve workspace membership from the root manifest.
-#
-# Only workspace members can be emitted as legs (they are
-# the packages `cargo build -p` can address from the root);
-# the all-manifest scan above stays only for nested-package
-# pruning. Member and exclude entries may be globs, so both
-# are expanded through GLOB against the tree.
-LET $root_doc: MAP<ANY> = LOAD_TOML("Cargo.toml");
-LET $ws: MAP<ANY> = $root_doc.workspace;
-LET $members: LIST<STRING> = ["."];
-IF HAS_KEY($ws, "members") { $members = $ws.members; }
-LET $excludes: LIST<STRING> = [];
-IF HAS_KEY($ws, "exclude") { $excludes = $ws.exclude; }
-LET $member_dirs: LIST<STRING> = [];
-FOR $member: STRING IN $members {
-  IF $member == "." {
-    IF !CONTAINS($member_dirs, ".") { LIST_APPEND $member_dirs "."; }
-  }
-  IF $member != "." {
-    LET $member_glob: STRING = TEXT_JOIN([$member, "/Cargo.toml"], "");
-    FOR $member_manifest: STRING IN GLOB($member_glob) {
-      LET $member_dir: STRING = PATH_DIR($member_manifest);
-      IF $member_dir == "" { $member_dir = "."; }
-      IF !CONTAINS($member_dirs, $member_dir) { LIST_APPEND $member_dirs $member_dir; }
-    }
-  }
-}
-# Cargo implicitly includes the root package as a member
-# when the root manifest defines both `[package]` and
-# `[workspace]`, even if `members` omits `"."`.
-IF HAS_KEY($root_doc, "package") {
-  IF !CONTAINS($member_dirs, ".") { LIST_APPEND $member_dirs "."; }
-}
-
-# Expand `[workspace] exclude` entries through GLOB (they
-# may be globs), keeping each literal entry too so plain
-# directory prefixes still match nested members.
-LET $excluded_dirs: LIST<STRING> = [];
-FOR $exclude: STRING IN $excludes {
-  IF !CONTAINS($excluded_dirs, $exclude) { LIST_APPEND $excluded_dirs $exclude; }
-  FOR $excluded_path: STRING IN GLOB($exclude) {
-    LET $excluded_dir: STRING = "{{ $excluded_path }}";
-    IF !CONTAINS($excluded_dirs, $excluded_dir) { LIST_APPEND $excluded_dirs $excluded_dir; }
-  }
-}
+# Resolve workspace membership (shared helper):
+# - Only members can be emitted as legs (they are the
+#   packages `cargo build -p` can address from the root).
+# - The all-manifest scan above stays only for
+#   nested-package pruning.
+LET $member_dirs: LIST<STRING> = CARGO_WORKSPACE::MEMBER_DIRS();
 
 # Classify packages by their owned sources.
 #
 # A package has embeds when it is:
-# - A workspace member (not excluded), and
+# - A workspace member, and
 # - Not a proc-macro crate, and
 # - Owner of a source file with a non-comment
 #   `docker_embed!` invocation line.
@@ -94,9 +55,7 @@ FOR $exclude: STRING IN $excludes {
 LET $any_pkgs: LIST<STRING> = [];
 LET $target_pkgs: LIST<STRING> = [];
 FOR $manifest: STRING IN $manifests {
-  IF TEXT_STARTS_WITH($manifest, "target/") { CONTINUE; }
-  IF CONTAINS($manifest, "/target/") { CONTINUE; }
-  IF TEXT_STARTS_WITH($manifest, ".git/") { CONTINUE; }
+  IF CARGO_WORKSPACE::IS_PRUNED($manifest) { CONTINUE; }
   LET $doc: MAP<ANY> = LOAD_TOML($manifest);
   IF !HAS_KEY($doc, "package") { CONTINUE; }
   IF HAS_KEY($doc, "lib") {
@@ -107,21 +66,13 @@ FOR $manifest: STRING IN $manifests {
   LET $dir: STRING = PATH_DIR($manifest);
   IF $dir == "" { $dir = "."; }
   IF !CONTAINS($member_dirs, $dir) { CONTINUE; }
-  LET $is_excluded: BOOL = false;
-  FOR $excluded_dir: STRING IN $excluded_dirs {
-    LET $exclude_prefix: STRING = TEXT_JOIN([$excluded_dir, "/"], "");
-    IF $dir == $excluded_dir || TEXT_STARTS_WITH($dir, $exclude_prefix) { $is_excluded = true; }
-  }
-  IF $is_excluded { CONTINUE; }
   LET $pattern: STRING = "{{ $dir }}/**/*.rs";
   IF $dir == "." { $pattern = "**/*.rs"; }
   LET $name: STRING = $doc.package.name;
   LET $has_invoke: BOOL = false;
   LET $has_env_template: BOOL = false;
   FOR $src: STRING IN GLOB($pattern) {
-    IF TEXT_STARTS_WITH($src, "target/") { CONTINUE; }
-    IF CONTAINS($src, "/target/") { CONTINUE; }
-    IF TEXT_STARTS_WITH($src, ".git/") { CONTINUE; }
+    IF CARGO_WORKSPACE::IS_PRUNED($src) { CONTINUE; }
     LET $nested: BOOL = false;
     FOR $other: STRING IN $pkg_dirs {
       IF $other != $dir {
