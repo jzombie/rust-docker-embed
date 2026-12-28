@@ -1,2 +1,3 @@
 /.docker-embed
 /container-artifacts
+/container-python

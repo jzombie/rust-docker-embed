@@ -25,50 +25,14 @@ jobs:
   # Same real Linux builds as rust-tests/rust-lint; the
   # release legs stage this bundle via the pre-build hook
   # (.oxdock/hooks/pre-build.oxfile) and their embeds never
-  # invoke Docker. Triples derive from
-  # [workspace.metadata.release] release_targets in build.oxfile.
+  # invoke Docker. The reusable producer checks out the
+  # staging branch when given, else the dispatch ref.
   prebuild-containers:
     name: prebuild containers
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
     permissions: {contents: read}
-    steps:
-      # Same ref the release legs build: an explicit staging
-      # branch input wins, empty falls back to the dispatch ref.
-      - name: Checkout repository
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.staging_branch }}
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Cargo registry
-        uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-          key: linux-cargo-registry-${{ hashFiles('Cargo.lock') }}
-          restore-keys: |
-            linux-cargo-registry-
-
-      - name: Install OxDock
-        uses: jzombie/rust-oxdock@v0.60.0-alpha
-        with:
-          product: oxdock
-          version: v0.60.0-alpha
-
-      - name: Build container staging
-        run: oxdock .github/actions/prebuilt-containers/build.oxfile
-
-      - name: Upload prebuilt containers
-        uses: actions/upload-artifact@v7
-        with:
-          name: prebuilt-containers
-          path: prebuilt-containers
-          if-no-files-found: error
-          retention-days: 1
+    uses: ./.github/workflows/prebuild-containers.yml
+    with:
+      ref: ${{ inputs.staging_branch }}
 
   release:
     needs: prebuild-containers

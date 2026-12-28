@@ -4,6 +4,37 @@ pub use docker_embed_macros::docker_embed;
 pub use docker_embed_shared::{DEFAULT_OUT_DIR, IMAGE_TAG_MARKER, MARKER_FILE, SCRATCH_DIR};
 pub use oxdock::oxdock_embed;
 
+/// One embedded file, detached from the generated
+/// accessor type.
+#[derive(Clone)]
+pub struct EmbeddedAsset {
+    /// File bytes (borrowed from the binary's static tables).
+    pub data: std::borrow::Cow<'static, [u8]>,
+    /// SHA-256 stamped by OxDock at compile time.
+    pub sha256: [u8; 32],
+}
+
+/// Access to a `docker_embed!` declaration's embedded files
+/// by path.
+///
+/// Implemented by every asset struct `docker_embed!`
+/// generates, so downstream service crates can accept a
+/// caller's asset type directly (for example
+/// `PythonInterpreter::instantiate::<Py313>()` or the
+/// tiny-http `serve::<Assets>(...)`) instead of making
+/// callers adapt `get(...)` themselves.
+pub trait EmbeddedAssets {
+    /// The embedded file for `path`, or `None` when the
+    /// declaration did not embed that file.
+    fn embedded_file(path: &str) -> Option<EmbeddedAsset>;
+
+    /// The embedded bytes for `path`, or `None` when the
+    /// declaration did not embed that file.
+    fn embedded_get(path: &str) -> Option<std::borrow::Cow<'static, [u8]>> {
+        Self::embedded_file(path).map(|asset| asset.data)
+    }
+}
+
 #[cfg(feature = "cli")]
 pub mod clean;
 

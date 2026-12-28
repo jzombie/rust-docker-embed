@@ -11,7 +11,7 @@
 Serve files embedded by [`docker-embed`](../../../../) over HTTP, in
 one call.
 
-Embed your files, register the generated type, serve it:
+Embed your files and serve the generated type:
 
 ```rust,ignore
 use docker_embed_tiny_http_service::serve;
@@ -20,7 +20,6 @@ docker_embed::docker_embed! {
     name: Assets,
     context: "container",
 }
-docker_embed_tiny_http_service::register_assets!(Assets);
 
 fn main() {
     serve::<Assets>("127.0.0.1", 3000, "dist").unwrap();

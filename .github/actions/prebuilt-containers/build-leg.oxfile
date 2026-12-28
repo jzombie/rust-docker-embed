@@ -1,0 +1,129 @@
+# Prebuilt-containers leg builder: builds exactly one
+# matrix leg (see discover.oxfile) with the real toolchain
+# on this Linux host, then packs the staging it produced
+# into `prebuilt-leg/` (one tarball per staging directory
+# plus a `staging-dirs.txt` manifest, in the same order).
+# The collect job merges every leg bundle into the single
+# `prebuilt-containers` artifact the restore steps expect.
+#
+# Leg input arrives by environment:
+# - `PREBUILD_LEG_KIND`: `any`, `target`, or `doctests`.
+# - `PREBUILD_LEG_PACKAGE`: cargo package name (`doctests`
+#   legs pass `doctests` and ignore it).
+# - `PREBUILD_LEG_TRIPLE`: target triple, or `any`.
+
+IMPORT [STD, MARKDOWN];
+INHERIT_ENV [PREBUILD_LEG_PACKAGE, PREBUILD_LEG_TRIPLE, PREBUILD_LEG_KIND, GITHUB_STEP_SUMMARY];
+IMPORT ["../../../.oxdock/lib/cargo_workspace.oxfile" AS CARGO_WORKSPACE];
+WORKSPACE LOCAL;
+
+LET $kind: STRING = TEXT_TRIM(env:PREBUILD_LEG_KIND);
+LET $pkg: STRING = TEXT_TRIM(env:PREBUILD_LEG_PACKAGE);
+LET $triple: STRING = TEXT_TRIM(env:PREBUILD_LEG_TRIPLE);
+IF $kind != "any" && $kind != "target" && $kind != "doctests" {
+  FAIL "PREBUILD_LEG_KIND must be any, target, or doctests, got: {{ $kind }}";
+}
+IF $pkg == "" { FAIL "PREBUILD_LEG_PACKAGE is empty or unset"; }
+IF $triple == "" { FAIL "PREBUILD_LEG_TRIPLE is empty or unset"; }
+IF $kind == "target" && $triple == "any" {
+  FAIL "target legs need a concrete PREBUILD_LEG_TRIPLE";
+}
+ECHO "building prebuild leg kind={{ $kind }} package={{ $pkg }} triple={{ $triple }}";
+
+# The builds for this leg:
+# - `any`: package builds on the host triple (debug,
+#   release for `cfg(not(debug_assertions))` embeds, and
+#   a no-default-features check for feature-gated ones).
+# - `target`: package checks for one foreign triple (all
+#   four profile/feature combinations, in a per-triple
+#   target dir; `cargo check` runs the real macro, hence
+#   the Docker build, with no foreign linker needed).
+# - `doctests`: workspace doctests (some embeds stage
+#   from doctests, owned by no package build).
+IF $kind == "doctests" {
+  RUN ["cargo", "test", "--workspace", "--all-features", "--doc"];
+}
+IF $kind == "any" {
+  RUN ["cargo", "build", "-p", $pkg, "--all-targets", "--all-features"];
+  RUN ["cargo", "build", "-p", $pkg, "--release", "--all-targets", "--all-features"];
+  RUN ["cargo", "check", "-p", $pkg, "--all-targets", "--no-default-features"];
+}
+IF $kind == "target" {
+  RUN ["rustup", "target", "add", $triple];
+  LET $target_dir: STRING = TEXT_JOIN(["target/prebuild-", $triple], "");
+  RUN ["cargo", "check", "-p", $pkg, "--all-targets", "--all-features", "--target", $triple, "--target-dir", $target_dir];
+  RUN ["cargo", "check", "-p", $pkg, "--release", "--all-targets", "--all-features", "--target", $triple, "--target-dir", $target_dir];
+  RUN ["cargo", "check", "-p", $pkg, "--all-targets", "--no-default-features", "--target", $triple, "--target-dir", $target_dir];
+  RUN ["cargo", "check", "-p", $pkg, "--release", "--all-targets", "--no-default-features", "--target", $triple, "--target-dir", $target_dir];
+}
+
+# Pack this leg's staging directories, in manifest order.
+#
+# Scope:
+# - Package legs: staging under the package directory.
+# - Doctests leg: staging anywhere in the workspace.
+LET $pattern: STRING = "**/.oxdock_hash";
+IF $kind != "doctests" {
+  # Resolve through root `[workspace]` members only
+  # (shared helper, see cargo_workspace.oxfile): leg packages
+  # are members by construction, and same-named
+  # non-member fixtures must never win the lookup.
+  LET $pkg_dir: STRING = CARGO_WORKSPACE::PACKAGE_DIR($pkg);
+  IF $pkg_dir != "." {
+    $pattern = TEXT_JOIN([$pkg_dir, "/**/.oxdock_hash"], "");
+  }
+}
+LET $staging: LIST<PATH> = [];
+FOR $hash: STRING IN GLOB($pattern) {
+  IF CARGO_WORKSPACE::IS_PRUNED($hash) { CONTINUE; }
+  LIST_APPEND $staging PATH_DIR($hash);
+}
+# Empty output fails a package leg (its builds should
+# have staged something), but not the doctests leg: when
+# no live doctest embeds anything it legitimately stages
+# nothing, and the collector skips its empty bundle. The
+# collector still fails if every leg together is empty.
+IF LEN($staging) == 0 && $kind != "doctests" {
+  FAIL "no staging directories discovered for this leg; its builds produced nothing";
+}
+
+IF EXISTS("prebuilt-leg") {
+  REMOVE --recursive "prebuilt-leg";
+}
+MKDIR "prebuilt-leg";
+IF LEN($staging) == 0 {
+  WRITE "prebuilt-leg/staging-dirs.txt" "";
+  ECHO "doctests leg staged nothing; emitting an empty bundle";
+}
+LET $index: INT = 0;
+ECHO "leg staging directories:";
+FOR $dir: PATH IN $staging {
+  ECHO "  {{ $dir }}";
+  APPEND_LINE "prebuilt-leg/staging-dirs.txt" "{{ $dir }}";
+  ARCHIVE $dir "prebuilt-leg/staging-{{ $index }}.tar.gz";
+  $index = $index + 1;
+}
+
+# Per-leg summary table (this job's own summary page),
+# rendered by the MARKDOWN plugin instead of hand-built
+# pipe rows.
+LET $gh_sum: STRING = "{{ env:GITHUB_STEP_SUMMARY }}";
+IF $gh_sum != "" && LEN($staging) > 0 {
+  LET $rows: LIST<MAP<ANY>> = [];
+  LET $row_index: INT = 0;
+  FOR $dir: PATH IN $staging {
+    LET $dir_text: STRING = "{{ $dir }}";
+    LET $archive: STRING = "staging-{{ $row_index }}.tar.gz";
+    LET $row: MAP<ANY> = {"staging directory": $dir_text, package: $pkg, target: $triple, archive: $archive, status: "built"};
+    LIST_APPEND $rows $row;
+    $row_index = $row_index + 1;
+  }
+  LET $table: STRING = MAP_TO_MD_TABLE($rows);
+  WORKSPACE SYSTEM;
+  APPEND_LINE $gh_sum "### Prebuilt leg: {{ $pkg }} ({{ $triple }})";
+  APPEND_LINE $gh_sum "";
+  APPEND_LINE $gh_sum "{{ $table }}";
+  WORKSPACE LOCAL;
+}
+
+ECHO "packed {{ $index }} staging directories into prebuilt-leg/";

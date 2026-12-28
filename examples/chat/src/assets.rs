@@ -16,11 +16,6 @@ docker_embed::docker_embed! {
     assert_contains: ("index.html", "<div id=\"root\">"),
 }
 
-// Register SiteAssets as the asset service's source (release only:
-// debug builds have no embedded tree to serve).
-#[cfg(not(debug_assertions))]
-docker_embed_tiny_http_service::register_assets!(SiteAssets);
-
 #[allow(dead_code)] // used by the release-only embedded-asset tests
 pub(crate) const INDEX_KEY: &str = "dist/index.html";
 

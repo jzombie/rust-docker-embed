@@ -36,13 +36,6 @@ docker_embed! {
     assert_contains: ("index.html", "<div id=\"root\">"),
 }
 
-// Register Assets as the service's asset source (release only:
-// debug builds have no embedded tree to serve). Expands to a plain
-// `impl EmbeddedAssets for Assets` delegating to `Assets::get`; see
-// the macro's docs in docker-embed-tiny-http-service.
-#[cfg(not(debug_assertions))]
-docker_embed_tiny_http_service::register_assets!(Assets);
-
 /// Dev mode is simply a non-release build: `cargo run` proxies to
 /// the Vite dev server in Docker, `cargo run --release` serves the
 /// embedded production app.

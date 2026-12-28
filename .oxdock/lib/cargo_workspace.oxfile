@@ -1,0 +1,129 @@
+# Shared Cargo workspace helpers.
+#
+# Consumers:
+# - `.github/actions/prebuilt-containers/discover.oxfile`
+#   and `build-leg.oxfile`.
+# - `.oxdock/hooks/pre-render.oxfile` (member iteration
+#   for README template values).
+#
+# Imported whole-file (`AS CARGO_WORKSPACE`), not
+# harvested:
+# - The functions read the tree, so they are stateful.
+# - Harvested imports reject stateful functions.
+IMPORT [STD];
+WORKSPACE LOCAL;
+
+EXPORT [FUNC MEMBER_DIRS, FUNC PACKAGE_DIR, FUNC IS_PRUNED];
+
+# Prune predicate for tree scans:
+# - Build output at any depth (`target/` segments).
+# - VCS internals (`.git/` segments).
+FUNC IS_PRUNED($path: STRING): BOOL {
+  IF TEXT_STARTS_WITH($path, "target/") { RETURN true; }
+  IF CONTAINS($path, "/target/") { RETURN true; }
+  IF TEXT_STARTS_WITH($path, ".git/") { RETURN true; }
+  RETURN false;
+}
+
+# Member directories from root `[workspace]`:
+# - `members` entries may be globs (expanded via GLOB).
+# - `"."` stands for the root package.
+# - Cargo implicitly includes the root package when the
+#   root manifest defines both `[package]` and
+#   `[workspace]`, even if `members` omits `"."`.
+# - `[workspace] exclude` filtering applies: a directory
+#   matched by both `members` and `exclude` is not a
+#   member, and neither is anything nested under it.
+FUNC MEMBER_DIRS(): LIST<STRING> {
+  LET $root_doc: MAP<ANY> = LOAD_TOML("Cargo.toml");
+  LET $ws: MAP<ANY> = $root_doc.workspace;
+  LET $members: LIST<STRING> = ["."];
+  IF HAS_KEY($ws, "members") { $members = $ws.members; }
+  LET $member_dirs: LIST<STRING> = [];
+  FOR $member: STRING IN $members {
+    IF $member == "." {
+      IF !CONTAINS($member_dirs, ".") { LIST_APPEND $member_dirs "."; }
+    }
+    IF $member != "." {
+      LET $member_glob: STRING = TEXT_JOIN([$member, "/Cargo.toml"], "");
+      FOR $member_manifest: STRING IN GLOB($member_glob) {
+        LET $member_dir: STRING = PATH_DIR($member_manifest);
+        IF $member_dir == "" { $member_dir = "."; }
+        IF !CONTAINS($member_dirs, $member_dir) { LIST_APPEND $member_dirs $member_dir; }
+      }
+    }
+  }
+  IF HAS_KEY($root_doc, "package") {
+    IF !CONTAINS($member_dirs, ".") { LIST_APPEND $member_dirs "."; }
+  }
+  LET $excluded_dirs: LIST<STRING> = EXCLUDED_DIRS();
+  LET $effective_dirs: LIST<STRING> = [];
+  FOR $member_dir: STRING IN $member_dirs {
+    LET $is_excluded: BOOL = false;
+    FOR $excluded_dir: STRING IN $excluded_dirs {
+      LET $exclude_prefix: STRING = TEXT_JOIN([$excluded_dir, "/"], "");
+      IF $member_dir == $excluded_dir || TEXT_STARTS_WITH($member_dir, $exclude_prefix) { $is_excluded = true; }
+    }
+    IF !$is_excluded { LIST_APPEND $effective_dirs $member_dir; }
+  }
+  RETURN $effective_dirs;
+}
+
+# Normalize a directory spelling for exclude comparison:
+# - Empty segments drop (trailing or repeated "/").
+# - An empty or all-slash spelling normalizes to "".
+FUNC NORMALIZE_DIR($dir: STRING): STRING {
+  LET $parts: LIST<STRING> = TEXT_SPLIT($dir, "/");
+  LET $kept: LIST<STRING> = [];
+  FOR $part: STRING IN $parts {
+    IF $part != "" { LIST_APPEND $kept $part; }
+  }
+  RETURN TEXT_JOIN($kept, "/");
+}
+
+# Excluded directories from root `[workspace]`:
+# - Internal to `MEMBER_DIRS()` filtering (not exported).
+# - `exclude` entries may be globs (expanded via GLOB).
+# - Each literal entry is kept too (normalized), so
+#   plain directory prefixes still match nested members.
+FUNC EXCLUDED_DIRS(): LIST<STRING> {
+  LET $root_doc: MAP<ANY> = LOAD_TOML("Cargo.toml");
+  LET $ws: MAP<ANY> = $root_doc.workspace;
+  LET $excludes: LIST<STRING> = [];
+  IF HAS_KEY($ws, "exclude") { $excludes = $ws.exclude; }
+  LET $excluded_dirs: LIST<STRING> = [];
+  FOR $exclude: STRING IN $excludes {
+    LET $literal: STRING = NORMALIZE_DIR($exclude);
+    IF $literal != "" {
+      IF !CONTAINS($excluded_dirs, $literal) { LIST_APPEND $excluded_dirs $literal; }
+    }
+    FOR $excluded_path: STRING IN GLOB($exclude) {
+      LET $excluded_dir: STRING = NORMALIZE_DIR("{{ $excluded_path }}");
+      IF $excluded_dir != "" {
+        IF !CONTAINS($excluded_dirs, $excluded_dir) { LIST_APPEND $excluded_dirs $excluded_dir; }
+      }
+    }
+  }
+  RETURN $excluded_dirs;
+}
+
+# Directory of a workspace member package by name:
+# - Resolved through `MEMBER_DIRS()` only, so same-named
+#   non-member fixtures never win the lookup.
+# - Fails closed when no member carries the name.
+FUNC PACKAGE_DIR($pkg_name: STRING): STRING {
+  LET $pkg_dir: STRING = "";
+  FOR $member_dir: STRING IN MEMBER_DIRS() {
+    LET $manifest_path: STRING = "Cargo.toml";
+    IF $member_dir != "." {
+      $manifest_path = TEXT_JOIN([$member_dir, "/Cargo.toml"], "");
+    }
+    LET $doc: MAP<ANY> = LOAD_TOML($manifest_path);
+    IF !HAS_KEY($doc, "package") { CONTINUE; }
+    IF $doc.package.name == $pkg_name {
+      $pkg_dir = $member_dir;
+    }
+  }
+  IF $pkg_dir == "" { FAIL "package not found among workspace members: {{ $pkg_name }}"; }
+  RETURN $pkg_dir;
+}

@@ -12,20 +12,28 @@ IMPORT [STD];
 INHERIT_ENV [OXDOCK_PRE_BUILD_ARTIFACT_DIR];
 WORKSPACE LOCAL;
 
+# Validate a caller-supplied path as a workspace-relative
+# subdirectory:
+# - `PATH_REL` rejects ".." segments (backslashes
+#   normalized first) and absolute paths.
+# - `PATH_REL` collapses "." / "./" / "" forms to ".",
+#   the root itself, which is refused here.
+# - The colon check keeps drive-relative spellings out
+#   on every host.
+# - `$what` names the value in failure messages.
+FUNC REL_SUBDIR($path: STRING, $what: STRING): STRING {
+  LET $rel: STRING = PATH_REL(CWD(), PATH_JOIN(CWD(), $path));
+  IF $rel == "." { FAIL "{{ $what }} must name a subdirectory of the workspace, got: {{ $path }}"; }
+  IF CONTAINS($rel, ":") { FAIL "invalid workspace-relative path: {{ $path }}"; }
+  RETURN $rel;
+}
+
 # The bundle path comes from the caller environment and
-# this hook deletes it when done, so validate before use
-# with the path primitives: PATH_REL rejects ".." segments
-# (backslashes normalized first) and absolute paths, and
-# collapses "." / "./" / "" forms to ".", the root itself.
-# The colon check keeps drive-relative spellings out on
-# every host. The same check guards manifest entries.
+# this hook deletes it when done, so validate it before
+# use. The same check guards manifest entries below.
 LET $bundle: STRING = TEXT_TRIM(env:OXDOCK_PRE_BUILD_ARTIFACT_DIR);
 IF $bundle == "" { FAIL "OXDOCK_PRE_BUILD_ARTIFACT_DIR is empty or unset"; }
-LET $bundle_rel_text: STRING = PATH_REL(CWD(), PATH_JOIN(CWD(), $bundle));
-IF $bundle_rel_text == "." {
-  FAIL "OXDOCK_PRE_BUILD_ARTIFACT_DIR must name a subdirectory of the workspace, got: {{ $bundle }}";
-}
-IF CONTAINS($bundle_rel_text, ":") { FAIL "invalid workspace-relative path: {{ $bundle }}"; }
+LET $bundle_rel_text: STRING = REL_SUBDIR($bundle, "OXDOCK_PRE_BUILD_ARTIFACT_DIR");
 $bundle = $bundle_rel_text;
 
 # Fingerprints hash context files byte-for-byte, so a
@@ -44,14 +52,10 @@ FOR $dir: STRING IN $dirs {
   IF $trimmed != "" {
     # Manifest entries name staging destinations inside
     # the workspace; refuse anything that could escape it
-    # (same PATH_REL check as the bundle above), then clear
-    # any stale destination (files or symlinks from a prior
-    # run) so UNARCHIVE starts from nothing.
-    LET $trimmed_rel_text: STRING = PATH_REL(CWD(), PATH_JOIN(CWD(), $trimmed));
-    IF $trimmed_rel_text == "." {
-      FAIL "staging-dirs.txt entry must name a subdirectory, got: {{ $trimmed }}";
-    }
-    IF CONTAINS($trimmed_rel_text, ":") { FAIL "invalid workspace-relative path: {{ $trimmed }}"; }
+    # (same REL_SUBDIR check as the bundle above), then
+    # clear any stale destination (files or symlinks from
+    # a prior run) so UNARCHIVE starts from nothing.
+    LET $trimmed_rel_text: STRING = REL_SUBDIR($trimmed, "staging-dirs.txt entry");
     $trimmed = $trimmed_rel_text;
     IF EXISTS($trimmed) { REMOVE --recursive $trimmed; }
     UNARCHIVE "{{ $bundle }}/staging-{{ $index }}.tar.gz" $trimmed;
