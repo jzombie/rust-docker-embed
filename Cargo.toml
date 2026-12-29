@@ -112,3 +112,12 @@ oxdock.workspace = true
 
 [dev-dependencies]
 docker-embed-extras = { workspace = true, features = ["test-util", "cli"] }
+
+[patch.crates-io]
+# Temporary until the STD cargo workspace builtins land in a
+# published oxdock release: workspace builds resolve oxdock
+# from the latest local checkout (its `CARGO_WORKSPACE_*`
+# builtins back `.oxdock/lib/` and the prebuilt-containers
+# scripts).
+# Remove this patch when the crates.io version above carries them.
+oxdock = { path = "../oxdock-rs/oxdock" }

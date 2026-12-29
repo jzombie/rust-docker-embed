@@ -34,12 +34,12 @@ FOR $manifest: STRING IN $manifests {
   LIST_APPEND $pkg_dirs $dir;
 }
 
-# Resolve workspace membership (shared helper):
+# Resolve workspace membership (STD `CARGO_WORKSPACE_MEMBERS`):
 # - Only members can be emitted as legs (they are the
 #   packages `cargo build -p` can address from the root).
 # - The all-manifest scan above stays only for
 #   nested-package pruning.
-LET $member_dirs: LIST<STRING> = CARGO_WORKSPACE::MEMBER_DIRS();
+LET $member_dirs: LIST<STRING> = CARGO_WORKSPACE_MEMBERS();
 
 # Classify packages by their owned sources.
 #

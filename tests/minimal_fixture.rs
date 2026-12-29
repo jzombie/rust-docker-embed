@@ -70,6 +70,55 @@ fn value_has_workspace_ref(value: &Value) -> bool {
     }
 }
 
+/// Absolutize relative `path` patch entries against `root`.
+///
+/// The staged copy lives in a tempdir, so a root-relative path
+/// (e.g. `../oxdock-rs/oxdock`) would point nowhere from there.
+/// Entries whose target directory is absent are dropped, so a
+/// checkout without the sibling falls back to the registry
+/// version instead of failing to resolve.
+fn absolutize_patch_paths(patch: &mut Item, root: &Path) {
+    let Some(sources) = patch.as_table_mut() else {
+        return;
+    };
+    for (_, source) in sources.iter_mut() {
+        let Some(deps) = source.as_table_mut() else {
+            continue;
+        };
+        let mut missing: Vec<String> = Vec::new();
+        for (name, dep) in deps.iter_mut() {
+            let raw_path = match dep {
+                Item::Value(Value::InlineTable(table)) => {
+                    table.get("path").and_then(Value::as_str).map(str::to_owned)
+                }
+                Item::Table(table) => table.get("path").and_then(Item::as_str).map(str::to_owned),
+                _ => None,
+            };
+            let Some(raw_path) = raw_path else {
+                continue;
+            };
+            let absolute = root.join(&raw_path);
+            if !absolute.is_dir() {
+                missing.push(name.to_owned());
+                continue;
+            }
+            let absolute = absolute.to_string_lossy().into_owned();
+            match dep {
+                Item::Value(Value::InlineTable(table)) => {
+                    table.insert("path", absolute.into());
+                }
+                Item::Table(table) => {
+                    table.insert("path", docker_embed_extras::toml_edit::value(absolute));
+                }
+                _ => {}
+            }
+        }
+        for name in missing {
+            deps.remove(&name);
+        }
+    }
+}
+
 /// Standalone manifest text for the staged fixture copy.
 ///
 /// - Every inherited `[package]` key is replaced by the root
@@ -81,6 +130,9 @@ fn value_has_workspace_ref(value: &Value) -> bool {
 ///   ignores patches in non-root manifests, so without the
 ///   copy an unpublished version pinned only by the root
 ///   `[patch.crates-io]` (e.g. `oxdock`) cannot resolve.
+///   Relative `path` entries are absolutized against the root
+///   (the copy lives in a tempdir) and dropped when the target
+///   directory is absent.
 /// - An empty `[workspace]` table makes the copy its own root.
 fn standalone_manifest(staged: &str, root_manifest: &str, root: &Path) -> String {
     let root_doc: DocumentMut = root_manifest.parse().expect("root manifest parses");
@@ -145,6 +197,8 @@ fn standalone_manifest(staged: &str, root_manifest: &str, root: &Path) -> String
     }
 
     if let Some(patch) = root_doc.get("patch").cloned() {
+        let mut patch = patch;
+        absolutize_patch_paths(&mut patch, root);
         doc["patch"] = patch;
     }
     doc["workspace"] = Item::Table(Table::new());
