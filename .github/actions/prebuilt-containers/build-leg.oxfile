@@ -67,16 +67,16 @@ IF $kind == "target" {
 # Scope:
 # - Package legs: staging under the package's declared
 #   staging roots (shared helper, see cargo_workspace.oxfile),
-#   resolved through root `[workspace]` members only: leg
-#   packages are members by construction, and same-named
-#   non-member fixtures must never win the lookup. Hash
-#   markers elsewhere in the package are not declared
-#   staging and never pack.
+#   resolved through root `[workspace]` members only (STD
+#   `CARGO_PACKAGE_DIR`): leg packages are members by
+#   construction, and same-named non-member fixtures must
+#   never win the lookup. Hash markers elsewhere in the
+#   package are not declared staging and never pack.
 # - Doctests leg: staging anywhere in the workspace.
 LET $pattern: STRING = "**/.oxdock_hash";
 LET $staging_roots: LIST<STRING> = [];
 IF $kind != "doctests" {
-  LET $pkg_dir: STRING = CARGO_WORKSPACE::PACKAGE_DIR($pkg);
+  LET $pkg_dir: STRING = CARGO_PACKAGE_DIR($pkg);
   $staging_roots = CARGO_WORKSPACE::STAGING_ROOTS($pkg);
   IF $pkg_dir != "." {
     $pattern = TEXT_JOIN([$pkg_dir, "/**/.oxdock_hash"], "");

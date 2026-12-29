@@ -24,13 +24,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Precompiled oxdock-render via the upstream setup action,
-      # pinned to the v0.61.0-alpha release (no hash pin). The
+      # pinned to the v0.62.0-alpha release (no hash pin). The
       # binary is invoked directly below; it is not a Cargo
       # dependency.
-      - uses: jzombie/rust-oxdock@v0.61.0-alpha
+      - uses: jzombie/rust-oxdock@v0.62.0-alpha
         with:
           product: oxdock-render
-          version: v0.61.0-alpha
+          version: v0.62.0-alpha
       # The renderer's pre-hook (.oxdock/hooks/pre-render.oxfile)
       # derives the global values from the manifests, pinned
       # constants, and the running renderer version, then the
