@@ -37,15 +37,7 @@ jobs:
   release:
     needs: prebuild-containers
     permissions: {contents: write}
-    # Pinned by commit SHA: the grouped
-    # `[workspace.metadata.release.cargo]` and
-    # `[workspace.metadata.release.github]` config in Cargo.toml
-    # is not in any tagged rust-oxdock release yet, so a tag pin
-    # would break the dispatch.
-    # TODO: re-pin to the tagged production pipeline once the
-    # upstream release lands and is tagged; crate publishing
-    # stays disabled in Cargo.toml until then.
-    uses: jzombie/rust-oxdock/.github/workflows/generic-release.yml@3b833f89dfbc54caa3601f3f3b03dc705f44ba91
+    uses: jzombie/rust-oxdock/.github/workflows/generic-release.yml@v0.61.0-alpha
     with:
       confirm_version: ${{ inputs.confirm_version }}
       dry_run: ${{ inputs.dry_run }}
