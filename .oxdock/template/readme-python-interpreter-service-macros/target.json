@@ -1,0 +1,15 @@
+{
+  "targets": [
+    {
+      "name": "readme-python-interpreter-service-macros",
+      "out": "crates/services/embedded/python-interpreter-service-macros/README.md",
+      "values": ".oxdock/template/readme-python-interpreter-service-macros/values.json",
+      "template": ".oxdock/template/readme-python-interpreter-service-macros/README.md.tmpl",
+      "fragments": {
+        "shared": [
+          ".oxdock/template/shared/*"
+        ]
+      }
+    }
+  ]
+}

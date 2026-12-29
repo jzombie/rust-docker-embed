@@ -1,62 +1,67 @@
 # Prebuilt-containers collector: merges every leg bundle
 # downloaded under `legs/<artifact>/` into the single
 # `prebuilt-containers/` bundle the restore steps expect
-# (one `staging-dirs.txt` manifest plus sequentially
-# numbered `staging-<i>.tar.gz` archives, same order).
+# (one `manifest.json` plus sequentially numbered
+# `staging-<i>.tar.gz` archives).
+#
+# Each leg bundle carries one `manifest.json`: typed
+# records of {dir, archive, hash} in packing order, where
+# `hash` is the leg's `.oxdock_hash` digest for `dir`.
 #
 # Legs can legitimately stage the same directory twice
 # (a target leg of a package also builds its
 # host-independent embeds); later duplicates are skipped,
-# but only after verifying the duplicate's `.oxdock_hash`
-# digest (the `staging-<i>.oxdock_hash` sidecar each leg
-# bundle carries) matches the kept copy. Divergent digests
-# fail closed: silently keeping the first copy would hide
-# a staging-slot collision across targets or profiles.
+# but only after verifying the duplicate's digest matches
+# the kept copy. Divergent digests fail closed: silently
+# keeping the first copy would hide a staging-slot
+# collision across targets or profiles.
 
 IMPORT [STD];
 WORKSPACE LOCAL;
+
+TYPE MANIFEST_ENTRY = MAP<archive: STRING, dir: STRING, hash: STRING>;
 
 IF EXISTS("prebuilt-containers") {
   REMOVE --recursive "prebuilt-containers";
 }
 MKDIR "prebuilt-containers";
 
-LET $seen: LIST<STRING> = [];
+LET $seen_dirs: LIST<STRING> = [];
 LET $seen_entries: LIST<STRING> = [];
+LET $kept: LIST<MANIFEST_ENTRY> = [];
 LET $index: INT = 0;
-FOR $manifest: STRING IN GLOB("legs/*/staging-dirs.txt") {
+FOR $manifest: STRING IN GLOB("legs/*/manifest.json") {
   LET $leg_dir: STRING = PATH_DIR($manifest);
   # Defense in depth: a stale final bundle from a prior
   # attempt must never be collected as a leg.
   IF $leg_dir == "legs/prebuilt-containers" { CONTINUE; }
-  LET $leg_index: INT = 0;
-  LET $body: STRING = READ $manifest;
-  FOR $line: STRING IN TEXT_LINES($body) {
-    LET $trimmed: STRING = TEXT_TRIM($line);
-    IF $trimmed != "" {
-      # Digest of this leg's copy (fails closed if the
-      # sidecar build-leg.oxfile writes is missing).
-      LET $hash_raw: STRING = READ "{{ $leg_dir }}/staging-{{ $leg_index }}.oxdock_hash";
-      LET $dup_hash: STRING = TEXT_TRIM($hash_raw);
-      LET $entry: STRING = TEXT_JOIN([$trimmed, "|", $dup_hash], "");
-      IF CONTAINS($seen, $trimmed) {
-        IF !CONTAINS($seen_entries, $entry) {
-          FAIL "staging directory {{ $trimmed }} was staged with a divergent .oxdock_hash digest by {{ $leg_dir }} ({{ $dup_hash }}); refusing to merge colliding staging slots";
-        }
-        ECHO "skipping duplicate staging directory {{ $trimmed }} from {{ $leg_dir }} (digest verified)";
+  LET $records: LIST<MANIFEST_ENTRY> = LOAD_JSON($manifest);
+  FOR $record: MANIFEST_ENTRY IN $records {
+    IF $record.dir == "" || $record.hash == "" {
+      FAIL "manifest entry in {{ $leg_dir }} has an empty dir or hash";
+    }
+    IF !TEXT_MATCH($record.archive, "^staging-[0-9]+[.]tar[.]gz$") {
+      FAIL "manifest entry in {{ $leg_dir }} names a non-bundle archive: {{ $record.archive }}";
+    }
+    LET $entry: STRING = TEXT_JOIN([$record.dir, "|", $record.hash], "");
+    IF CONTAINS($seen_entries, $entry) {
+      ECHO "skipping duplicate staging directory {{ $record.dir }} from {{ $leg_dir }} (digest verified)";
+    } ELSE {
+      IF CONTAINS($seen_dirs, $record.dir) {
+        FAIL "staging directory {{ $record.dir }} was staged with a divergent digest by {{ $leg_dir }} ({{ $record.hash }}); refusing to merge colliding staging slots";
       }
-      IF !CONTAINS($seen, $trimmed) {
-        LIST_APPEND $seen $trimmed;
-        LIST_APPEND $seen_entries $entry;
-        APPEND_LINE "prebuilt-containers/staging-dirs.txt" "{{ $trimmed }}";
-        COPY "{{ $leg_dir }}/staging-{{ $leg_index }}.tar.gz" "prebuilt-containers/staging-{{ $index }}.tar.gz";
-        $index = $index + 1;
-      }
-      $leg_index = $leg_index + 1;
+      LIST_APPEND $seen_dirs $record.dir;
+      LIST_APPEND $seen_entries $entry;
+      LET $archive_name: STRING = "staging-{{ $index }}.tar.gz";
+      COPY "{{ $leg_dir }}/{{ $record.archive }}" "prebuilt-containers/{{ $archive_name }}";
+      LET $kept_record: MANIFEST_ENTRY = {archive: $archive_name, dir: $record.dir, hash: $record.hash};
+      LIST_APPEND $kept $kept_record;
+      $index = $index + 1;
     }
   }
 }
 IF $index == 0 {
   FAIL "no leg staging directories found under legs/; nothing to collect";
 }
+WRITE "prebuilt-containers/manifest.json" TEXT_TRIM(TO_JSON($kept));
 ECHO "collected {{ $index }} staging directories into prebuilt-containers/";

@@ -57,7 +57,7 @@ docker-embed-python-interpreter-service-macros = { path = "crates/services/embed
 docker-embed-shared = { path = "crates/shared", version = "0.1.0-alpha" }
 docker-embed-tiny-http-service = { path = "crates/services/embedded/tiny-http-service", version = "0.1.0-alpha" }
 docker-embed-vite-dev-service = { path = "crates/services/dev/vite-dev-service", version = "0.1.0-alpha" }
-oxdock = { version = "0.60.0-alpha", default-features = false }
+oxdock = { version = "0.61.0-alpha", default-features = false }
 proc-macro2 = "1"
 quote = "1"
 serde_json = "1"
@@ -65,26 +65,34 @@ syn = "2"
 
 [workspace.metadata.release]
 release_branch = "main"
-release_bins = [
+
+[workspace.metadata.release.cargo]
+build_args = ["--all-features"]
+# Crate publishing stays off until the upstream release lands and is tagged.
+publish_crates_io = false
+# Publish must skip verify: verification rebuilds the packaged
+# crates, and that rebuild builds the Docker assets at compile
+# time, which needs a Docker daemon the publish step does not have.
+skip_verify = true
+
+[workspace.metadata.release.github]
+release = true
+bins = [
     "docker-embed",
     "docker-embed-chat-example",
     "docker-embed-minimal-example",
     "docker-embed-python-example",
     "docker-embed-vite-react-example",
 ]
-release_targets = [
+targets = [
     "x86_64-unknown-linux-musl",
     "aarch64-unknown-linux-musl",
     "aarch64-apple-darwin",
     "x86_64-pc-windows-msvc",
     "aarch64-pc-windows-msvc",
 ]
-release_artifacts = ["tarball"]
-release_build_args = ["--all-features"]
-release_installer_variant = "generic"
- # Crate publishing stays off until https://github.com/jzombie/rust-oxdock/issues/467 lands.
-release_publish_crates_io = false
-release_github_release = true
+artifacts = ["tarball"]
+installer_variant = "generic"
 
 [[bin]]
 name = "docker-embed"
