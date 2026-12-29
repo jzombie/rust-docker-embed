@@ -2,7 +2,8 @@
 # matrix leg (see discover.oxfile) with the real toolchain
 # on this Linux host, then packs the staging it produced
 # into `prebuilt-leg/` (one tarball per staging directory
-# plus a `staging-dirs.txt` manifest, in the same order).
+# plus one `manifest.json` recording dir, archive, and
+# digest per entry, in packing order).
 # The collect job merges every leg bundle into the single
 # `prebuilt-containers` artifact the restore steps expect.
 #
@@ -60,18 +61,23 @@ IF $kind == "target" {
   RUN ["cargo", "check", "-p", $pkg, "--release", "--all-targets", "--no-default-features", "--target", $triple, "--target-dir", $target_dir];
 }
 
-# Pack this leg's staging directories, in manifest order.
+# Pack this leg's staging directories, in glob (sorted)
+# order.
 #
 # Scope:
-# - Package legs: staging under the package directory.
+# - Package legs: staging under the package's declared
+#   staging roots (shared helper, see cargo_workspace.oxfile),
+#   resolved through root `[workspace]` members only: leg
+#   packages are members by construction, and same-named
+#   non-member fixtures must never win the lookup. Hash
+#   markers elsewhere in the package are not declared
+#   staging and never pack.
 # - Doctests leg: staging anywhere in the workspace.
 LET $pattern: STRING = "**/.oxdock_hash";
+LET $staging_roots: LIST<STRING> = [];
 IF $kind != "doctests" {
-  # Resolve through root `[workspace]` members only
-  # (shared helper, see cargo_workspace.oxfile): leg packages
-  # are members by construction, and same-named
-  # non-member fixtures must never win the lookup.
   LET $pkg_dir: STRING = CARGO_WORKSPACE::PACKAGE_DIR($pkg);
+  $staging_roots = CARGO_WORKSPACE::STAGING_ROOTS($pkg);
   IF $pkg_dir != "." {
     $pattern = TEXT_JOIN([$pkg_dir, "/**/.oxdock_hash"], "");
   }
@@ -79,7 +85,19 @@ IF $kind != "doctests" {
 LET $staging: LIST<PATH> = [];
 FOR $hash: STRING IN GLOB($pattern) {
   IF CARGO_WORKSPACE::IS_PRUNED($hash) { CONTINUE; }
-  LIST_APPEND $staging PATH_DIR($hash);
+  LET $dir: PATH = PATH_DIR($hash);
+  LET $dir_text: STRING = "{{ $dir }}";
+  IF $kind != "doctests" {
+    LET $under_root: BOOL = false;
+    FOR $root: STRING IN $staging_roots {
+      LET $root_prefix: STRING = TEXT_JOIN([$root, "/"], "");
+      IF $dir_text == $root || TEXT_STARTS_WITH($dir_text, $root_prefix) {
+        $under_root = true;
+      }
+    }
+    IF !$under_root { CONTINUE; }
+  }
+  LIST_APPEND $staging $dir;
 }
 # Empty output fails a package leg (its builds should
 # have staged something), but not the doctests leg: when
@@ -95,23 +113,32 @@ IF EXISTS("prebuilt-leg") {
 }
 MKDIR "prebuilt-leg";
 IF LEN($staging) == 0 {
-  WRITE "prebuilt-leg/staging-dirs.txt" "";
   ECHO "doctests leg staged nothing; emitting an empty bundle";
 }
+# One typed record per staging directory. The digest rides
+# in the record: the collector compares it whenever two
+# legs stage the same directory, so a colliding slot with
+# divergent content fails closed instead of silently
+# keeping the first copy.
+TYPE MANIFEST_ENTRY = MAP<archive: STRING, dir: STRING, hash: STRING>;
+LET $records: LIST<MANIFEST_ENTRY> = [];
 LET $index: INT = 0;
 ECHO "leg staging directories:";
 FOR $dir: PATH IN $staging {
-  ECHO "  {{ $dir }}";
-  APPEND_LINE "prebuilt-leg/staging-dirs.txt" "{{ $dir }}";
-  # Sidecar digest: the collector compares `.oxdock_hash`
-  # contents whenever two legs stage the same directory, so
-  # a colliding slot with divergent content fails closed
-  # instead of silently keeping the first copy.
-  LET $hash_text: STRING = READ "{{ $dir }}/.oxdock_hash";
-  WRITE "prebuilt-leg/staging-{{ $index }}.oxdock_hash" $hash_text;
-  ARCHIVE $dir "prebuilt-leg/staging-{{ $index }}.tar.gz";
+  LET $dir_text: STRING = "{{ $dir }}";
+  ECHO "  {{ $dir_text }}";
+  LET $hash_raw: STRING = READ "{{ $dir }}/.oxdock_hash";
+  LET $hash_text: STRING = TEXT_TRIM($hash_raw);
+  IF $hash_text == "" {
+    FAIL "empty .oxdock_hash digest in staging directory {{ $dir_text }}";
+  }
+  LET $archive_name: STRING = "staging-{{ $index }}.tar.gz";
+  ARCHIVE $dir "prebuilt-leg/{{ $archive_name }}";
+  LET $record: MANIFEST_ENTRY = {archive: $archive_name, dir: $dir_text, hash: $hash_text};
+  LIST_APPEND $records $record;
   $index = $index + 1;
 }
+WRITE "prebuilt-leg/manifest.json" TEXT_TRIM(TO_JSON($records));
 
 # Per-leg summary table (this job's own summary page),
 # rendered by the MARKDOWN plugin instead of hand-built

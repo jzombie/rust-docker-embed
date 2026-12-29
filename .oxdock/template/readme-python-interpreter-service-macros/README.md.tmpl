@@ -1,0 +1,46 @@
+# {{ $ctx.name }}
+
+{{ $files.shared.header }}
+
+The `embed_python!` proc macro: it declares an embedded
+CPython asset over `docker_embed!`.
+
+You normally use it through the re-export in
+[`docker-embed-python-interpreter-service`](../python-interpreter-service/README.md),
+which is the runtime half of the pair. This crate is the
+compile-time half, published separately because proc macros
+ship as their own crate.
+
+## The declaration
+
+```rust,ignore
+embed_python! {
+    name: Py313,
+    version: "<version>",
+    build: "<build>",
+    packages: ["flask==3.1.0"],
+    sha256: { "x86_64-unknown-linux-gnu": "<hex>" },
+}
+```
+
+- `name` (required): the asset struct to generate.
+- `version` and `build` (required): the CPython version and
+  the python-build-standalone build date.
+- `packages` (optional): requirement strings, bundled as
+  wheels at build time. Entries are strict single
+  requirements (pins or single bounds); the macro rejects
+  anything else at expansion time.
+- `sha256` (optional): the CPython download hash, checked
+  in the container before unpacking. One hex string for
+  single-triple builds, or a per-triple map when
+  cross-compiling.
+
+The expansion declares against the `container-python`
+context that `prepare_python_container` materializes, and
+stages under
+`container-artifacts/python-<name>-<version>-<build>[-<packages-digest>]/<triple>/`,
+with the triple published by your `build.rs`. See the
+[python example](../../../../examples/python/README.md) for
+a complete declaration in a running binary.
+
+{{ $files.shared.footer }}

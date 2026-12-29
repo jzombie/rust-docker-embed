@@ -43,26 +43,25 @@ $bundle = $bundle_rel_text;
 # on CI and developer machines alike, without mutating
 # `.git/config` or overwriting uncommitted edits here.
 
-LET $body: STRING = READ "{{ $bundle }}/staging-dirs.txt";
-LET $dirs: LIST<STRING> = TEXT_LINES($body);
+TYPE MANIFEST_ENTRY = MAP<archive: STRING, dir: STRING, hash: STRING>;
+LET $records: LIST<MANIFEST_ENTRY> = LOAD_JSON("{{ $bundle }}/manifest.json");
 LET $index: INT = 0;
-FOR $dir: STRING IN $dirs {
-  LET $trimmed: STRING = TEXT_TRIM($dir);
-  IF $trimmed != "" {
-    # Manifest entries name staging destinations inside
-    # the workspace; refuse anything that could escape it
-    # (same REL_SUBDIR check as the bundle above), then
-    # clear any stale destination (files or symlinks from
-    # a prior run) so UNARCHIVE starts from nothing.
-    LET $trimmed_rel_text: STRING = REL_SUBDIR($trimmed, "staging-dirs.txt entry");
-    $trimmed = $trimmed_rel_text;
-    IF EXISTS($trimmed) { REMOVE --recursive $trimmed; }
-    UNARCHIVE "{{ $bundle }}/staging-{{ $index }}.tar.gz" $trimmed;
-    $index = $index + 1;
+FOR $record: MANIFEST_ENTRY IN $records {
+  IF !TEXT_MATCH($record.archive, "^staging-[0-9]+[.]tar[.]gz$") {
+    FAIL "manifest.json entry names a non-bundle archive: {{ $record.archive }}";
   }
+  # Manifest entries name staging destinations inside
+  # the workspace; refuse anything that could escape it
+  # (same REL_SUBDIR check as the bundle above), then
+  # clear any stale destination (files or symlinks from
+  # a prior run) so UNARCHIVE starts from nothing.
+  LET $dest: STRING = REL_SUBDIR($record.dir, "manifest.json entry dir");
+  IF EXISTS($dest) { REMOVE --recursive $dest; }
+  UNARCHIVE "{{ $bundle }}/{{ $record.archive }}" $dest;
+  $index = $index + 1;
 }
 IF $index == 0 {
-  FAIL "no staging directories listed in {{ $bundle }}/staging-dirs.txt; refusing to continue without prebuilt staging";
+  FAIL "no staging directories listed in {{ $bundle }}/manifest.json; refusing to continue without prebuilt staging";
 }
 REMOVE --recursive $bundle;
 ECHO "unpacked {{ $index }} staging directories";

@@ -649,7 +649,7 @@ fn parse_copy_sources(rest: &str) -> Option<Vec<String>> {
     let tokens = if rest.starts_with('[') {
         parse_json_string_array(rest)?
     } else {
-        tokenize_shell(rest)
+        tokenize_shell(rest)?
     };
     if tokens.len() < 2 {
         return None;
@@ -667,9 +667,14 @@ fn parse_copy_sources(rest: &str) -> Option<Vec<String>> {
     }
 }
 
-fn tokenize_shell(text: &str) -> Vec<String> {
+fn tokenize_shell(text: &str) -> Option<Vec<String>> {
     let mut tokens = Vec::new();
     let mut current = String::new();
+    // `in_token` tracks token presence separately from content,
+    // so a quoted empty string yields an empty token instead
+    // of vanishing, and an unterminated quote fails closed
+    // (the caller then falls back to the whole-context anchor).
+    let mut in_token = false;
     let mut quote: Option<char> = None;
     let mut chars = text.chars();
     while let Some(c) = chars.next() {
@@ -688,24 +693,31 @@ fn tokenize_shell(text: &str) -> Vec<String> {
             None => {
                 if c == '"' || c == '\'' {
                     quote = Some(c);
+                    in_token = true;
                 } else if c == '\\' {
                     if let Some(escaped) = chars.next() {
                         current.push(escaped);
+                        in_token = true;
                     }
                 } else if c.is_whitespace() {
-                    if !current.is_empty() {
+                    if in_token {
                         tokens.push(std::mem::take(&mut current));
+                        in_token = false;
                     }
                 } else {
                     current.push(c);
+                    in_token = true;
                 }
             }
         }
     }
-    if !current.is_empty() {
+    if quote.is_some() {
+        return None;
+    }
+    if in_token {
         tokens.push(current);
     }
-    tokens
+    Some(tokens)
 }
 
 fn parse_json_string_array(text: &str) -> Option<Vec<String>> {
@@ -1608,6 +1620,21 @@ mod tests {
                 "single.txt"
             ]
         );
+    }
+
+    #[test]
+    fn shell_tokenizer_keeps_empty_quotes_and_rejects_unterminated() {
+        assert_eq!(
+            tokenize_shell("copy \"\" 'a b' c"),
+            Some(vec![
+                "copy".to_string(),
+                "".to_string(),
+                "a b".to_string(),
+                "c".to_string()
+            ])
+        );
+        assert_eq!(tokenize_shell("copy \"unterminated"), None);
+        assert_eq!(tokenize_shell("copy 'unterminated"), None);
     }
 
     #[test]

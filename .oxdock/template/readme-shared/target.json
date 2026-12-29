@@ -1,0 +1,15 @@
+{
+  "targets": [
+    {
+      "name": "readme-shared",
+      "out": "crates/shared/README.md",
+      "values": ".oxdock/template/readme-shared/values.json",
+      "template": ".oxdock/template/readme-shared/README.md.tmpl",
+      "fragments": {
+        "shared": [
+          ".oxdock/template/shared/*"
+        ]
+      }
+    }
+  ]
+}

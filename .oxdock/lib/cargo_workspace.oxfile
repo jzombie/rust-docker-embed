@@ -13,7 +13,7 @@
 IMPORT [STD];
 WORKSPACE LOCAL;
 
-EXPORT [FUNC MEMBER_DIRS, FUNC PACKAGE_DIR, FUNC IS_PRUNED];
+EXPORT [FUNC MEMBER_DIRS, FUNC PACKAGE_DIR, FUNC IS_PRUNED, FUNC STAGING_ROOTS];
 
 # Prune predicate for tree scans:
 # - Build output at any depth (`target/` segments).
@@ -77,18 +77,6 @@ FUNC MEMBER_DIRS(): LIST<STRING> {
   RETURN $effective_dirs;
 }
 
-# Normalize a directory spelling for exclude comparison:
-# - Empty segments drop (trailing or repeated "/").
-# - An empty or all-slash spelling normalizes to "".
-FUNC NORMALIZE_DIR($dir: STRING): STRING {
-  LET $parts: LIST<STRING> = TEXT_SPLIT($dir, "/");
-  LET $kept: LIST<STRING> = [];
-  FOR $part: STRING IN $parts {
-    IF $part != "" { LIST_APPEND $kept $part; }
-  }
-  RETURN TEXT_JOIN($kept, "/");
-}
-
 # Excluded directories from root `[workspace]`:
 # - Internal to `MEMBER_DIRS()` filtering (not exported).
 # - `exclude` entries may be globs (expanded via GLOB).
@@ -135,4 +123,62 @@ FUNC PACKAGE_DIR($pkg_name: STRING): STRING {
   }
   IF $pkg_dir == "" { FAIL "package not found among workspace members: {{ $pkg_name }}"; }
   RETURN $pkg_dir;
+}
+
+# Declared staging roots for one package, workspace-relative:
+# - `[package.metadata.docker-embed] staging_roots` in the
+#   package manifest when present.
+# - Otherwise the macro default root (`container-artifacts`,
+#   `DEFAULT_OUT_DIR` in `crates/shared`).
+# Roots must be relative, non-empty, free of `..` segments
+# and `:`, with backslashes read as separators; anything
+# else fails closed here instead of widening the artifact
+# scan in `build-leg.oxfile`. "." segments drop during
+# normalization ("./x" names "x"), so a root of "." (or
+# "./") normalizes to "" and is rejected explicitly
+# instead of silently never matching the scan.
+FUNC STAGING_ROOTS($pkg_name: STRING): LIST<STRING> {
+  LET $declared: LIST<STRING> = ["container-artifacts"];
+  LET $pkg_dir: STRING = PACKAGE_DIR($pkg_name);
+  LET $manifest_path: STRING = "Cargo.toml";
+  IF $pkg_dir != "." {
+    $manifest_path = TEXT_JOIN([$pkg_dir, "/Cargo.toml"], "");
+  }
+  LET $doc: MAP<ANY> = LOAD_TOML($manifest_path);
+  IF HAS_KEY($doc, "package") {
+    LET $pkg: MAP<ANY> = $doc.package;
+    IF HAS_KEY($pkg, "metadata") {
+      LET $md: MAP<ANY> = $pkg.metadata;
+      LET $empty: MAP<ANY> = {};
+      LET $de: MAP<ANY> = GET($md, "docker-embed", $empty);
+      IF HAS_KEY($de, "staging_roots") {
+        $declared = $de.staging_roots;
+      }
+    }
+  }
+  IF LEN($declared) == 0 {
+    FAIL "declared staging_roots for {{ $pkg_name }} is empty: name at least one root or remove the key for the default";
+  }
+  LET $roots: LIST<STRING> = [];
+  FOR $root: STRING IN $declared {
+    LET $norm_raw: STRING = TEXT_REPLACE($root, "\\", "/");
+    IF $norm_raw == "" || TEXT_STARTS_WITH($norm_raw, "/") || CONTAINS($norm_raw, ":") {
+      FAIL "declared staging root for {{ $pkg_name }} must be a non-empty relative path without a drive or colon: {{ $root }}";
+    }
+    FOR $seg: STRING IN TEXT_SPLIT($norm_raw, "/") {
+      IF $seg == ".." {
+        FAIL "declared staging root for {{ $pkg_name }} must not contain .. segments: {{ $root }}";
+      }
+    }
+    LET $normalized: STRING = NORMALIZE_DIR($norm_raw);
+    IF $normalized == "" {
+      FAIL "declared staging root for {{ $pkg_name }} must name a directory below the package, not \".\": {{ $root }}";
+    }
+    LET $full: STRING = $normalized;
+    IF $pkg_dir != "." {
+      $full = TEXT_JOIN([$pkg_dir, "/", $normalized], "");
+    }
+    IF !CONTAINS($roots, $full) { LIST_APPEND $roots $full; }
+  }
+  RETURN $roots;
 }
