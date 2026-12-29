@@ -57,7 +57,7 @@ docker-embed-python-interpreter-service-macros = { path = "crates/services/embed
 docker-embed-shared = { path = "crates/shared", version = "0.2.0-alpha" }
 docker-embed-tiny-http-service = { path = "crates/services/embedded/tiny-http-service", version = "0.2.0-alpha" }
 docker-embed-vite-dev-service = { path = "crates/services/dev/vite-dev-service", version = "0.2.0-alpha" }
-oxdock = { version = "0.61.0-alpha", default-features = false }
+oxdock = { version = "0.62.0-alpha", default-features = false }
 proc-macro2 = "1"
 quote = "1"
 serde_json = "1"
@@ -112,12 +112,3 @@ oxdock.workspace = true
 
 [dev-dependencies]
 docker-embed-extras = { workspace = true, features = ["test-util", "cli"] }
-
-[patch.crates-io]
-# Temporary until the STD cargo workspace builtins land in a
-# published oxdock release: workspace builds resolve oxdock
-# from the latest local checkout (its `CARGO_WORKSPACE_*`
-# builtins back `.oxdock/lib/` and the prebuilt-containers
-# scripts).
-# Remove this patch when the crates.io version above carries them.
-oxdock = { path = "../oxdock-rs/oxdock" }
