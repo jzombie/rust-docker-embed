@@ -38,6 +38,8 @@ jobs:
     needs: prebuild-containers
     permissions: {contents: write}
     uses: jzombie/rust-oxdock/.github/workflows/generic-release.yml@v0.61.0-alpha
+    secrets:
+      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
     with:
       confirm_version: ${{ inputs.confirm_version }}
       dry_run: ${{ inputs.dry_run }}
