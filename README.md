@@ -62,10 +62,10 @@ crate to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-docker-embed = "0.2.0-alpha"
+docker-embed = "0.2.1-alpha"
 
 [build-dependencies]
-docker-embed = "0.2.0-alpha"
+docker-embed = "0.2.1-alpha"
 ```
 
 Then invoke the macro once in your code:
