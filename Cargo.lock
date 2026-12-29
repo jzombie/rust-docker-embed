@@ -505,7 +505,7 @@ dependencies = [
 
 [[package]]
 name = "docker-embed"
-version = "0.1.0-alpha"
+version = "0.2.0-alpha"
 dependencies = [
  "docker-embed-extras",
  "docker-embed-macros",
@@ -515,7 +515,7 @@ dependencies = [
 
 [[package]]
 name = "docker-embed-chat-example"
-version = "0.1.0-alpha"
+version = "0.2.0-alpha"
 dependencies = [
  "docker-embed",
  "docker-embed-chat-example-service-definition",
@@ -542,7 +542,7 @@ dependencies = [
 
 [[package]]
 name = "docker-embed-extras"
-version = "0.1.0-alpha"
+version = "0.2.0-alpha"
 dependencies = [
  "axum",
  "bitcode",
@@ -574,7 +574,7 @@ dependencies = [
 
 [[package]]
 name = "docker-embed-macros"
-version = "0.1.0-alpha"
+version = "0.2.0-alpha"
 dependencies = [
  "docker-embed-shared",
  "proc-macro2",
@@ -585,21 +585,21 @@ dependencies = [
 
 [[package]]
 name = "docker-embed-minimal-example"
-version = "0.1.0-alpha"
+version = "0.2.0-alpha"
 dependencies = [
  "docker-embed",
 ]
 
 [[package]]
 name = "docker-embed-muxio-ws-service"
-version = "0.1.0-alpha"
+version = "0.2.0-alpha"
 dependencies = [
  "docker-embed-extras",
 ]
 
 [[package]]
 name = "docker-embed-python-example"
-version = "0.1.0-alpha"
+version = "0.2.0-alpha"
 dependencies = [
  "docker-embed",
  "docker-embed-extras",
@@ -608,7 +608,7 @@ dependencies = [
 
 [[package]]
 name = "docker-embed-python-interpreter-service"
-version = "0.1.0-alpha"
+version = "0.2.0-alpha"
 dependencies = [
  "docker-embed",
  "docker-embed-extras",
@@ -618,7 +618,7 @@ dependencies = [
 
 [[package]]
 name = "docker-embed-python-interpreter-service-macros"
-version = "0.1.0-alpha"
+version = "0.2.0-alpha"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -627,11 +627,11 @@ dependencies = [
 
 [[package]]
 name = "docker-embed-shared"
-version = "0.1.0-alpha"
+version = "0.2.0-alpha"
 
 [[package]]
 name = "docker-embed-tiny-http-service"
-version = "0.1.0-alpha"
+version = "0.2.0-alpha"
 dependencies = [
  "docker-embed",
  "docker-embed-extras",
@@ -639,7 +639,7 @@ dependencies = [
 
 [[package]]
 name = "docker-embed-vite-dev-service"
-version = "0.1.0-alpha"
+version = "0.2.0-alpha"
 dependencies = [
  "docker-embed-extras",
  "docker-embed-shared",
@@ -648,7 +648,7 @@ dependencies = [
 
 [[package]]
 name = "docker-embed-vite-react-example"
-version = "0.1.0-alpha"
+version = "0.2.0-alpha"
 dependencies = [
  "docker-embed",
  "docker-embed-extras",
