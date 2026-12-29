@@ -68,8 +68,7 @@ release_branch = "main"
 
 [workspace.metadata.release.cargo]
 build_args = ["--all-features"]
-# Crate publishing stays off until the upstream release lands and is tagged.
-publish_crates_io = false
+publish_crates_io = true
 # Publish must skip verify: verification rebuilds the packaged
 # crates, and that rebuild builds the Docker assets at compile
 # time, which needs a Docker daemon the publish step does not have.
