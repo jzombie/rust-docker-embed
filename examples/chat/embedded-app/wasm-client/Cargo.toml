@@ -2,6 +2,8 @@
 name = "docker-embed-chat-example-wasm-client"
 version = "0.1.0"
 edition = "2024"
+license.workspace = true
+repository.workspace = true
 description = "WASM Muxio RPC client: lets the Vite frontend call the Rust service in the same binary"
 # Intentionally holding off from publishing WASM client
 publish = false

@@ -2,6 +2,8 @@
 name = "docker-embed-minimal-example"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "Minimal docker-embed fixture: a scratch Dockerfile whose exported tree is embedded at compile time"
 publish.workspace = true
 
