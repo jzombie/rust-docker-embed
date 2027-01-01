@@ -11,8 +11,8 @@ publish = false
 # Standalone release-binary smoke contract, discovered
 # by .oxdock/smoke/discover.oxfile in rust-tests.yml:
 # the release binary is built, staged alone, and driven
-# through its mapped endpoint (see .github/actions/
-# smoke-release-binary and .oxdock/smoke/release-binary.oxfile).
+# through its mapped endpoint (see the root `action.yml`
+# composite action and .oxdock/smoke/release-binary.oxfile).
 [package.metadata.docker-embed.smoke]
 mode = "server"
 args = "-p 0:web"

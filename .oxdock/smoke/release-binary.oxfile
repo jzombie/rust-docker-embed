@@ -1,7 +1,7 @@
 # Generic standalone-binary smoke driver.
 #
 # Verifies a `cargo build --release` binary copied alone
-# into a clean directory (see the smoke-release-binary
+# into a clean directory (see the root `action.yml`
 # composite action, which builds, stages, and scrubs
 # CARGO_* before invoking this file). Nothing here names
 # a crate, a port mapping, or a route: callers declare

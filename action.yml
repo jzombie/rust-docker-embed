@@ -11,7 +11,13 @@ description: |
   `SMOKE_EXPECTED_STDOUT`, server port/readiness inputs)
   is documented at the top of that oxfile. Pair with the
   restored prebuilt-containers staging so the release
-  build validates embeds without Docker.
+  build validates embeds without Docker. For
+  discovery-driven matrix fan-out over every declared
+  `[package.metadata.docker-embed.smoke]` contract, use
+  the release-smoke reusable workflow instead.
+branding:
+  icon: box
+  color: blue
 
 inputs:
   package:
@@ -34,7 +40,7 @@ inputs:
     required: false
     default: ""
   expected_stdout:
-    description: Substring asserted in oneshot stdout or server probe body (empty skips)
+    description: Substring asserted in oneshot stdout or server probe body (empty skips; server mode requires ready_path when set)
     required: false
     default: ""
   port_prefix_regex:
@@ -77,28 +83,8 @@ runs:
         SMOKE_READY_PATH: ${{ inputs.ready_path }}
         WORKSPACE_PATH: ${{ github.workspace }}
         ACTION_PATH: ${{ github.action_path }}
-      run: |
-        set -euo pipefail
-        if [ -z "$SMOKE_BIN_NAME" ]; then SMOKE_BIN_NAME="$SMOKE_PACKAGE"; fi
-        cargo build --release -p "$SMOKE_PACKAGE"
-        ext=""
-        if [ "$RUNNER_OS" = "Windows" ]; then ext=".exe"; fi
-        stage="$RUNNER_TEMP/smoke-$SMOKE_BIN_NAME"
-        rm -rf "$stage"
-        mkdir -p "$stage"
-        cp "target/release/$SMOKE_BIN_NAME$ext" "$stage/"
-        if [ "$RUNNER_OS" != "Windows" ]; then chmod +x "$stage/$SMOKE_BIN_NAME$ext"; fi
-        driver="$SMOKE_DRIVER_INPUT"
-        if [ -n "$driver" ]; then
-          case "$driver" in
-            /*) ;;
-            *) driver="$WORKSPACE_PATH/$driver" ;;
-          esac
-        elif [ -f "$WORKSPACE_PATH/.oxdock/smoke/release-binary.oxfile" ]; then
-          driver="$WORKSPACE_PATH/.oxdock/smoke/release-binary.oxfile"
-        else
-          driver="$ACTION_PATH/../../../.oxdock/smoke/release-binary.oxfile"
-        fi
-        while IFS= read -r v; do unset "$v"; done < <(compgen -e | grep '^CARGO' || true)
-        cd "$stage"
-        SMOKE_BIN="$stage/$SMOKE_BIN_NAME$ext" oxdock "$driver"
+      # Thin wrapper: the build/stage/scrub/run logic
+      # lives once in .oxdock/smoke/run-release-binary.oxfile
+      # (also invoked directly by release-smoke.yml legs
+      # from the $RUNNER_TEMP pipeline copy).
+      run: oxdock "$ACTION_PATH/.oxdock/smoke/run-release-binary.oxfile"

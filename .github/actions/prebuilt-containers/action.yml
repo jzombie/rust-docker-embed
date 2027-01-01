@@ -45,12 +45,9 @@ runs:
         OXDOCK_PRE_BUILD_ARTIFACT_DIR: .oxdock-pre-build-artifact
         WORKSPACE_PATH: ${{ github.workspace }}
         ACTION_PATH: ${{ github.action_path }}
-      run: |
-        HOOK="$WORKSPACE_PATH/.oxdock/hooks/pre-build.oxfile"
-        if [ ! -f "$HOOK" ]; then
-          HOOK="$ACTION_PATH/../../../.oxdock/hooks/pre-build.oxfile"
-        fi
-        oxdock "$HOOK"
+      # Shared resolution (workspace hook first, else
+      # this repo's copy beside the script).
+      run: bash "$ACTION_PATH/../../../.oxdock/hooks/run-pre-build.sh"
 
     - name: Clean pre-build artifact staging
       if: always()

@@ -1,0 +1,188 @@
+name: release-smoke
+
+# Producer of release-binary execution proof for any
+# caller repo, mirroring prebuild-containers.yml:
+# `discover` scans the caller workspace for
+# [package.metadata.docker-embed.smoke] contracts and
+# emits a matrix; each leg builds the declared binary
+# with `cargo build --release`, stages it alone, and
+# drives it standalone (root smoke-release-binary action).
+# Never `cargo test --release` (test harness in the
+# checkout, not the shipped artifact).
+#
+# Pipeline: this repo is checked out again under
+# .prebuild-pipeline/ at the pin recorded by `resolve`
+# (shared resolve-pipeline-pin.yml; job.workflow_sha
+# directly, pipeline_ref only where called-workflow
+# identity is absent), then immediately moved to
+# $RUNNER_TEMP/prebuild-pipeline in every job, so the
+# caller's workspace stays clean for scans, builds,
+# and fingerprints. Scripts run from the moved copy.
+#
+# Caller shape:
+#   release-smoke:
+#     permissions: {contents: read}
+#     needs: prebuild-containers
+#     uses: jzombie/rust-docker-embed/.github/workflows/release-smoke.yml@<ref>
+# Pair with a prior prebuild-containers run whose
+# artifact the smoke legs restore (input below), so
+# release builds validate embeds without Docker.
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: "Git ref to check out (empty = the triggering commit)"
+        required: false
+        type: string
+        default: ""
+      pipeline_ref:
+        description: "Pipeline ref override required only where job.workflow_* is unavailable (GitHub Enterprise Server, old runners); must match the uses pin; empty derives the pin on GitHub.com"
+        required: false
+        type: string
+        default: ""
+      prebuilt_artifact:
+        description: "Prebuilt-containers artifact to restore into the workspace before building (empty skips the restore)"
+        required: false
+        type: string
+        default: "prebuilt-containers"
+
+jobs:
+  # Pin resolution lives in resolve-pipeline-pin.yml
+  # (single authoritative copy, nested call).
+  resolve:
+    name: resolve pipeline pin
+    permissions: {contents: read}
+    uses: ./.github/workflows/resolve-pipeline-pin.yml
+    with:
+      ref: ${{ inputs.ref }}
+      pipeline_ref: ${{ inputs.pipeline_ref }}
+
+  discover:
+    name: discover release smoke legs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: resolve
+    outputs:
+      matrix: ${{ steps.discover.outputs.matrix }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Checkout prebuild pipeline (this repo)
+        uses: actions/checkout@v7
+        with:
+          repository: jzombie/rust-docker-embed
+          # Pinned SHA recorded by resolve, verified there.
+          ref: ${{ needs.resolve.outputs.pipeline_sha }}
+          path: .prebuild-pipeline
+          persist-credentials: false
+
+      # Out of the caller's workspace before discovery
+      # scans it (same move as prebuild-containers).
+      - name: Move prebuild pipeline out of the workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/prebuild-pipeline"
+          mv .prebuild-pipeline "$RUNNER_TEMP/prebuild-pipeline"
+
+      - name: Install OxDock
+        uses: jzombie/rust-oxdock@v0.62.0-alpha
+        with:
+          product: oxdock
+          version: v0.62.0-alpha
+
+      - name: Discover release smoke legs
+        id: discover
+        run: oxdock "$RUNNER_TEMP/prebuild-pipeline/.oxdock/smoke/discover.oxfile"
+
+  smoke:
+    name: release smoke ${{ matrix.smoke.name }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    needs: [discover, resolve]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        smoke: ${{ fromJson(needs.discover.outputs.matrix) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Checkout prebuild pipeline (this repo)
+        uses: actions/checkout@v7
+        with:
+          repository: jzombie/rust-docker-embed
+          # Pinned SHA recorded by resolve, verified there.
+          ref: ${{ needs.resolve.outputs.pipeline_sha }}
+          path: .prebuild-pipeline
+          persist-credentials: false
+
+      # Out of the workspace before any build: caller
+      # context fingerprints/tracked-input scans must
+      # never see the pipeline copy (same move as
+      # discover and prebuild-containers).
+      - name: Move prebuild pipeline out of the workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/prebuild-pipeline"
+          mv .prebuild-pipeline "$RUNNER_TEMP/prebuild-pipeline"
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Download prebuilt containers
+        if: ${{ inputs.prebuilt_artifact != '' }}
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.prebuilt_artifact }}
+          path: .oxdock-pre-build-artifact
+
+      - name: Install OxDock
+        uses: jzombie/rust-oxdock@v0.62.0-alpha
+        with:
+          product: oxdock
+          version: v0.62.0-alpha
+
+      - name: Run pre-build hook
+        if: ${{ inputs.prebuilt_artifact != '' }}
+        shell: bash
+        env:
+          OXDOCK_PRE_BUILD_ARTIFACT_DIR: .oxdock-pre-build-artifact
+          WORKSPACE_PATH: ${{ github.workspace }}
+        # Shared resolution: workspace hook first, else
+        # the pipeline copy beside the script.
+        run: bash "$RUNNER_TEMP/prebuild-pipeline/.oxdock/hooks/run-pre-build.sh"
+
+      - name: Clean pre-build artifact staging
+        if: ${{ always() && inputs.prebuilt_artifact != '' }}
+        shell: bash
+        run: rm -rf .oxdock-pre-build-artifact
+
+      # Direct script invocation (not the root action):
+      # OxDock is already installed above, so no second
+      # install, and the pipeline copy stays out of the
+      # workspace during the build. The root action.yml
+      # wraps this same script for path-less downstream
+      # use.
+      - name: Smoke standalone release binary
+        shell: bash
+        env:
+          SMOKE_PACKAGE: ${{ matrix.smoke.package }}
+          SMOKE_BIN_NAME: ${{ matrix.smoke.bin }}
+          SMOKE_MODE: ${{ matrix.smoke.mode }}
+          SMOKE_ARGS: ${{ matrix.smoke.args }}
+          SMOKE_EXPECTED_STDOUT: ${{ matrix.smoke.expected_stdout }}
+          SMOKE_PORT_PREFIX_REGEX: ${{ matrix.smoke.port_prefix_regex }}
+          SMOKE_PORT: ${{ matrix.smoke.port }}
+          SMOKE_READY_PATH: ${{ matrix.smoke.ready_path }}
+          WORKSPACE_PATH: ${{ github.workspace }}
+          ACTION_PATH: ${{ runner.temp }}/prebuild-pipeline
+        run: oxdock "$RUNNER_TEMP/prebuild-pipeline/.oxdock/smoke/run-release-binary.oxfile"
