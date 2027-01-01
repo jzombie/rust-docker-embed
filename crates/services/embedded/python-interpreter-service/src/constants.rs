@@ -9,6 +9,11 @@
 /// without a workspace checkout path.
 pub(crate) const CONTAINER_DOCKERFILE: &str = include_str!("../embedded-app/Dockerfile");
 
+/// The canonical container setup script (OxDock DSL),
+/// embedded and materialized next to the Dockerfile: the
+/// step-by-step build the Dockerfile bootstraps OxDock for.
+pub(crate) const CONTAINER_SETUP_OXFILE: &str = include_str!("../embedded-app/setup.oxfile");
+
 /// `python-build-standalone` triples with an
 /// `install_only_stripped` asset this crate's container
 /// can fetch (`windows-gnu` targets map to their `-msvc`

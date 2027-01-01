@@ -30,6 +30,12 @@ embed_python! {
     version: "3.13.18",
     build: "20261215",
     packages: ["orjson==3.13.0", "msgpack==1.2.4"],
+    // Test variant (debug/test builds): keeps the
+    // tests/test directories the release slot prunes;
+    // only bytecode caches still go. The variant marker
+    // gives it a distinct slot, so prebuild stages both
+    // variants end to end.
+    test_exclude: ["**/__pycache__"],
     // SHA-256 digests: how to get them
     //   1. List the release assets (no download):
     //        curl -fsSL "https://api.github.com/repos/astral-sh/python-build-standalone/releases/tags/<build>" \
@@ -510,5 +516,40 @@ mod tests {
         // Reap the server before the interpreter's temp tree
         // is removed (ServerGuard also runs on panic).
         drop(server);
+    }
+
+    #[test]
+    fn python_test_files_pass_under_embedded_interpreter() {
+        // Each listed file in embedded-app/tests/ is a
+        // standalone unittest entry point. The test copies
+        // it into the extracted interpreter tree beside the
+        // embedded app.py and runs it there with the tree's
+        // own Python: a failing Python assert exits nonzero,
+        // which the exit-code assert turns into a Rust
+        // failure. Adding a Python test file is one list
+        // entry (and one file in embedded-app/tests/, which
+        // .dockerignore keeps out of the shipped asset).
+        const TEST_FILES: &[&str] = &["test_app.py", "test_msgpack.py"];
+        let python = PythonInterpreter::instantiate::<Py313>().expect("instantiate Py313");
+        let app_py = Assets::get("dist/app.py").expect("embedded app.py");
+        std::fs::write(python.root().join("app.py"), &app_py.data).expect("write app.py");
+        let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        for name in TEST_FILES {
+            let source = std::fs::read_to_string(manifest.join("embedded-app/tests").join(name))
+                .unwrap_or_else(|err| panic!("read python test {name}: {err}"));
+            let test_path = python.root().join(name);
+            std::fs::write(&test_path, source).expect("write python test into tree");
+            let mut output = python.run(&test_path, &[]).expect("run python test");
+            let stdout = output.stdout_string().expect("stdout");
+            let stderr = output.stderr_string().unwrap_or_default();
+            assert_eq!(
+                output.exit_code, 0,
+                "python test {name} failed:\n{stdout}\n{stderr}"
+            );
+            assert!(
+                stderr.contains("OK"),
+                "python test {name} did not report OK:\n{stderr}"
+            );
+        }
     }
 }

@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/) and this project adheres to (or is loosely based on) Semantic Versioning.
 
+## [Unreleased]
+
+### Added
+
+- **`embed_python!` test variant via `test_packages` and `test_exclude`.** Declaring either field emits a second slot for `cfg(any(test, debug_assertions))` builds beside the release slot, and only the active branch expands, so only its staging is built. `test_packages` are appended to the release packages (same validation) and `test_exclude` replaces the release exclusions (same glob rules; omitted inherits the release list, `[]` disables). A variant marker in the slot digest keeps the slots distinct even when the effective lists match. This lets `cargo test` bundle tests directories and a test runner while release binaries stay slim, with no change to declarations that omit both fields.
+- **`PythonInterpreter::run_with_env` and `::spawn_with_env`.** Per-child environment entries are spliced into the spawn DSL program as `ENV` steps, so callers can pass configuration (for example an API key) to the script's process environment without mutating the host process environment and without the values appearing in the script's argv.
+- **`embed_python!` gains an explicit `exclude` list of site-packages-relative glob patterns.** One rule for every entry: patterns anchor at site-packages (`pip` is top-level only, `torch/include` that exact path), `**` as a whole segment matches any depth (`**/tests`), and `*`, `?`, `[...]` work as in standard globs (including `pip-*.dist-info`), pruned in the container by the pinned OxDock binary fetched through its installer. Nothing is inferred and no package names are hard-coded: the list is configuration, for leaving out dead weight (test suites, headers) that nothing imports at runtime. Patterns are validated at expansion time, ride the single `PYTHON_EXCLUDE` build arg, and are covered by the staging-slot digest after canonicalization (entry order and duplicates do not affect the slot). Omitted, `exclude` defaults to `["**/tests", "**/test", "**/__pycache__"]`; an explicit list replaces the default exactly (`[]` disables). The macros crate's rustdoc now renders its README instead of duplicating field documentation in `lib.rs`.
+
 ## [0.2.1-alpha] - 2026-12-29
 
 ### Changed

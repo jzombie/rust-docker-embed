@@ -16,6 +16,20 @@ include = [
 ]
 publish.workspace = true
 
+# Standalone release-binary smoke contract: the
+# release binary serves the embedded app on an
+# ephemeral mapped port; discovery/driver probe `/`
+# for the app root element. (The binary's `--list`
+# flag would only prove assets are embedded, not
+# that serving works.) Discovered by
+# .oxdock/smoke/discover.oxfile in rust-tests.yml.
+[package.metadata.docker-embed.smoke]
+mode = "server"
+args = "-p 0:web --no-open"
+port_prefix_regex = "^Serving the embedded Vite app at http://127\\.0\\.0\\.1:"
+ready_path = "/"
+expected_stdout = "<div id=\"root\">"
+
 [dependencies]
 docker-embed = { workspace = true, features = ["net", "net-cli"] }
 docker-embed-chat-example-service-definition.workspace = true

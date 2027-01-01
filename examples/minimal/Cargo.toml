@@ -7,6 +7,13 @@ repository.workspace = true
 description = "Minimal docker-embed fixture: a scratch Dockerfile whose exported tree is embedded at compile time"
 publish.workspace = true
 
+# Standalone release-binary smoke contract (oneshot is
+# the default mode; no args needed, the binary prints
+# its embedded files and exits). Discovered by
+# .oxdock/smoke/discover.oxfile in rust-tests.yml.
+[package.metadata.docker-embed.smoke]
+expected_stdout = "hello from docker"
+
 [dependencies]
 docker-embed.workspace = true
 

@@ -1,0 +1,132 @@
+# Canonical Python container setup, executed by the OxDock
+# binary the Dockerfile bootstraps (apt tools, then the
+# OxDock installer piped on stdin) with /src as the
+# workspace. Each step is a named function; the main flow
+# at the bottom calls them in order: fetch CPython, verify
+# its checksum when pinned, unpack, bundle
+# $PYTHON_PACKAGES wheels with uv, prune $PYTHON_EXCLUDE
+# globs, and repack. Build args arrive as environment
+# variables, declared below.
+IMPORT [STD]
+INHERIT_ENV [PYTHON_VERSION, PYTHON_BUILD, PYTHON_TRIPLE, PYTHON_PACKAGES, PYTHON_EXCLUDE, PYTHON_SHA256, PYTHON_SHA256_MAP, UV_VERSION, UV_SHA256_X86_64, UV_SHA256_AARCH64]
+WORKSPACE LOCAL
+
+# Resolve the CPython checksum: the explicit PYTHON_SHA256,
+# or the $PYTHON_TRIPLE entry of the comma-joined
+# PYTHON_SHA256_MAP (no matching entry fails the build).
+FUNC RESOLVE_SHA256(): STRING {
+    LET $sha: STRING = "{{ env:PYTHON_SHA256 }}"
+    LET $sha_map: STRING = "{{ env:PYTHON_SHA256_MAP }}"
+    IF $sha_map != "" {
+        $sha = ""
+        LET $entries: LIST<STRING> = TEXT_SPLIT($sha_map, ",")
+        FOR $entry: STRING IN $entries {
+            LET $pair: LIST<STRING> = TEXT_SPLIT($entry, "=")
+            IF $pair.0 == "{{ env:PYTHON_TRIPLE }}" {
+                $sha = $pair.1
+            }
+        }
+        IF $sha == "" {
+            FAIL "PYTHON_SHA256_MAP has no entry for {{ env:PYTHON_TRIPLE }}"
+        }
+    }
+    RETURN $sha
+}
+
+FUNC FETCH_PYTHON(): STRING {
+    RUN ["curl", "-fsSL", "https://github.com/astral-sh/python-build-standalone/releases/download/{{ env:PYTHON_BUILD }}/cpython-{{ env:PYTHON_VERSION }}+{{ env:PYTHON_BUILD }}-{{ env:PYTHON_TRIPLE }}-install_only_stripped.tar.gz", "-o", "python.tar.gz"]
+    RETURN "ok"
+}
+
+FUNC VERIFY_PYTHON($sha: STRING): STRING {
+    IF $sha != "" {
+        LET $digest: STRING = HASH_SHA256("python.tar.gz")
+        ASSERT_EQ $digest $sha
+    }
+    RETURN "ok"
+}
+
+FUNC UNPACK_PYTHON(): STRING {
+    UNARCHIVE python.tar.gz .
+    RETURN "ok"
+}
+
+FUNC SITE_PACKAGES_PATH(): STRING {
+    LET $version_parts: LIST<STRING> = TEXT_SPLIT("{{ env:PYTHON_VERSION }}", ".")
+    LET $py_minor: STRING = "{{ $version_parts.0 }}.{{ $version_parts.1 }}"
+    LET $sp: STRING = "python/lib/python{{ $py_minor }}/site-packages"
+    IF CONTAINS("{{ env:PYTHON_TRIPLE }}", "pc-windows") {
+        $sp = "python/Lib/site-packages"
+    }
+    RETURN $sp
+}
+
+FUNC INSTALL_PACKAGES($sp: STRING): STRING {
+    LET $packages: STRING = "{{ env:PYTHON_PACKAGES }}"
+    IF $packages != "" {
+        LET $uv_arch: STRING = ""
+        LET $uv_sha: STRING = ""
+        [arch:x86_64] $uv_arch = "x86_64-unknown-linux-gnu"
+        [arch:x86_64] $uv_sha = "{{ env:UV_SHA256_X86_64 }}"
+        [arch:aarch64] $uv_arch = "aarch64-unknown-linux-gnu"
+        [arch:aarch64] $uv_sha = "{{ env:UV_SHA256_AARCH64 }}"
+        IF $uv_arch == "" {
+            FAIL "unsupported builder architecture"
+        }
+        RUN ["curl", "-fsSL", "https://github.com/astral-sh/uv/releases/download/{{ env:UV_VERSION }}/uv-{{ $uv_arch }}.tar.gz", "-o", "uv.tar.gz"]
+        LET $uv_digest: STRING = HASH_SHA256("uv.tar.gz")
+        ASSERT_EQ $uv_digest $uv_sha
+        UNARCHIVE uv.tar.gz uvbin
+        MKDIR $sp
+        LET $version_parts: LIST<STRING> = TEXT_SPLIT("{{ env:PYTHON_VERSION }}", ".")
+        LET $py_minor: STRING = "{{ $version_parts.0 }}.{{ $version_parts.1 }}"
+        LET $package_list: LIST<STRING> = TEXT_SPLIT($packages, ",")
+        RUN ["uvbin/uv-{{ $uv_arch }}/uv", "pip", "install", "--python-platform", "{{ env:PYTHON_TRIPLE }}", "--python-version", "{{ $py_minor }}", "--only-binary", ":all:", "--target", "{{ $sp }}", "--", $package_list]
+    }
+    RETURN "ok"
+}
+
+# --- prune-block:start ---
+FUNC PRUNE_EXCLUSIONS($sp: STRING): STRING {
+    LET $exclude: STRING = "{{ env:PYTHON_EXCLUDE }}"
+    IF $exclude != "" {
+        LET $patterns: LIST<STRING> = TEXT_SPLIT($exclude, ",")
+        FOR $pattern: STRING IN $patterns {
+            FOR $hit: STRING IN GLOB("{{ $sp }}/{{ $pattern }}") {
+                LET $kind: STRING = PATH_TYPE($hit)
+                IF $kind != "absent" {
+                    REMOVE --recursive $hit
+                }
+            }
+        }
+    }
+    RETURN "ok"
+}
+# --- prune-block:end ---
+
+FUNC REPACK(): STRING {
+    # Archive the install tree contents-rooted: top-level
+    # entries only (dotfiles included), symlink members
+    # packed as links, never a leading `./` entry.
+    ARCHIVE python python.tar.gz
+    RETURN "ok"
+}
+
+# --- main flow ---
+IF "{{ env:PYTHON_VERSION }}" == "" {
+    FAIL "PYTHON_VERSION build arg is required"
+}
+IF "{{ env:PYTHON_BUILD }}" == "" {
+    FAIL "PYTHON_BUILD build arg is required"
+}
+IF "{{ env:PYTHON_TRIPLE }}" == "" {
+    FAIL "PYTHON_TRIPLE build arg is required"
+}
+LET $sha: STRING = RESOLVE_SHA256()
+FETCH_PYTHON()
+VERIFY_PYTHON($sha)
+UNPACK_PYTHON()
+LET $sp: STRING = SITE_PACKAGES_PATH()
+INSTALL_PACKAGES($sp)
+PRUNE_EXCLUSIONS($sp)
+REPACK()

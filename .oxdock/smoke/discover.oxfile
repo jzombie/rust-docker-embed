@@ -1,0 +1,83 @@
+# Release-smoke discovery: scans workspace-member
+# manifests for a `[package.metadata.docker-embed.smoke]`
+# contract table and writes the smoke matrix to
+# $GITHUB_OUTPUT as one JSON line (same output shape as
+# .github/actions/prebuilt-containers/discover.oxfile).
+#
+# Contract fields (all strings; defaults in parens):
+# - `bin` (package name): binary target to build/run.
+# - `mode` (`oneshot`): `oneshot` or `server`.
+# - `args` (""): extra argv, shell-split by the driver.
+# - `expected_stdout` (""): substring asserted in the
+#   oneshot stdout or the server probe body (server mode
+#   requires `ready_path` when set; the driver rejects
+#   the combination instead of skipping the assertion).
+# - `port_prefix_regex` (""): server mode; regex stripped
+#   from a stdout line to reveal the port digits after it.
+# - `port` (""): server mode fixed port (no prefix regex).
+# - `ready_path` (""): server mode HTTP readiness path.
+#
+# A package with no smoke table gets no leg: declaring
+# the table is the opt-in. Zero declarations workspace-wide
+# fails closed, so deleting the last contract cannot
+# silently drop release coverage.
+
+IMPORT [STD];
+INHERIT_ENV [GITHUB_OUTPUT];
+IMPORT ["../lib/cargo_workspace.oxfile" AS CARGO_WORKSPACE];
+WORKSPACE LOCAL;
+
+# Member directories only (STD CARGO_WORKSPACE_MEMBERS):
+# a same-named non-member fixture manifest must never
+# emit a leg.
+LET $member_dirs: LIST<STRING> = CARGO_WORKSPACE_MEMBERS();
+
+TYPE LEG = MAP<name: STRING, package: STRING, bin: STRING, mode: STRING, args: STRING, expected_stdout: STRING, port_prefix_regex: STRING, port: STRING, ready_path: STRING>;
+LET $legs: LIST<LEG> = [];
+
+FOR $manifest: STRING IN GLOB("**/Cargo.toml") {
+  IF CARGO_WORKSPACE::IS_PRUNED($manifest) { CONTINUE; }
+  LET $doc: MAP<ANY> = LOAD_TOML($manifest);
+  IF !HAS_KEY($doc, "package") { CONTINUE; }
+  LET $dir: STRING = PATH_DIR($manifest);
+  IF $dir == "" { $dir = "."; }
+  IF !CONTAINS($member_dirs, $dir) { CONTINUE; }
+
+  # [package.metadata.docker-embed.smoke], navigated
+  # defensively (absent at any level means no leg).
+  LET $pkg: MAP<ANY> = $doc.package;
+  LET $name: STRING = $pkg.name;
+  LET $empty: MAP<ANY> = {};
+  LET $metadata: MAP<ANY> = GET($pkg, "metadata", $empty);
+  LET $docker_embed: MAP<ANY> = GET($metadata, "docker-embed", $empty);
+  IF !HAS_KEY($docker_embed, "smoke") { CONTINUE; }
+  LET $smoke: MAP<ANY> = $docker_embed.smoke;
+
+  LET $bin: STRING = GET($smoke, "bin", $name);
+  LET $mode: STRING = GET($smoke, "mode", "oneshot");
+  LET $args: STRING = GET($smoke, "args", "");
+  LET $expected: STRING = GET($smoke, "expected_stdout", "");
+  LET $port_prefix: STRING = GET($smoke, "port_prefix_regex", "");
+  LET $port: STRING = GET($smoke, "port", "");
+  LET $ready_path: STRING = GET($smoke, "ready_path", "");
+
+  LET $leg_name: STRING = TEXT_JOIN([$name, " (", $bin, ")"], "");
+  LET $leg: LEG = {name: $leg_name, package: $name, bin: $bin, mode: $mode, args: $args, expected_stdout: $expected, port_prefix_regex: $port_prefix, port: $port, ready_path: $ready_path};
+  LIST_APPEND $legs $leg;
+  ECHO "smoke leg: {{ $name }} bin={{ $bin }} mode={{ $mode }}";
+}
+
+IF LEN($legs) == 0 {
+  FAIL "no [package.metadata.docker-embed.smoke] declarations found in workspace members; declare at least one release smoke contract (or remove this discovery step)";
+}
+
+LET $json: STRING = TEXT_TRIM(TO_JSON($legs));
+ECHO "release-smoke matrix: {{ $json }}";
+
+LET $gh_out: STRING = "{{ env:GITHUB_OUTPUT }}";
+IF $gh_out == "" {
+  FAIL "GITHUB_OUTPUT is not set; discovery must run as a GitHub Actions step";
+}
+WORKSPACE SYSTEM;
+APPEND_LINE $gh_out "matrix={{ $json }}";
+WORKSPACE LOCAL;

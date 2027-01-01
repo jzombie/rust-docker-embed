@@ -6,13 +6,25 @@
 //! and spawns it natively. Which Python version gets
 //! compiled into a binary is the caller's decision: declare
 //! it with [`embed_python`] in your own crate (name,
-//! version, build, optional packages and sha256) and hand
+//! version, build, optional packages, exclude, test
+//! variant fields, and sha256) and hand
 //! the asset struct type to [`PythonInterpreter::instantiate`].
 //! Third-party wheels bundle through the macro's
 //! `packages` list (standard requirement strings, resolved
-//! per target triple at build time). To customize the
-//! build steps beyond that, declare a generic
-//! `docker_embed!` asset against your own container
+//! per target triple at build time).
+//!
+//! `exclude` leaves bundled weight out: entries are
+//! site-packages-relative glob patterns anchored at
+//! site-packages (`pip` is top-level only, `**/tests`
+//! matches at any depth; `*`, `?`, and `[...]` work as
+//! in standard globs). Omitted, `exclude` defaults to
+//! `["**/tests", "**/test", "**/__pycache__"]`;
+//! `exclude: []` disables it. Exclusions join
+//! `packages` in the staging-slot digest
+//! (`[-<digest>]` suffix).
+//!
+//! To customize the build steps beyond that, declare a
+//! generic `docker_embed!` asset against your own container
 //! directory instead and publish the triple with
 //! [`publish_python_triple`]. Each call extracts
 //! a fresh, isolated tree, and
@@ -40,8 +52,10 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use docker_embed_extras::oxdock::oxdock_parser::{Arg, ScopeMarkers, Step, StepKind};
 use docker_embed_extras::oxdock::{
-    ExecOutput, GuardedPath, GuardedTempDir, command_path, oxdock_spawn,
+    ExecOutput, GuardedPath, GuardedTempDir, command_path, oxdock, oxdock_spawn,
+    spawn_steps_captured,
 };
 
 pub use docker_embed_extras::oxdock::SpawnedExec;
@@ -56,7 +70,7 @@ pub mod constants;
 
 pub use constants::SUPPORTED_PYTHON_TRIPLES;
 
-use constants::CONTAINER_DOCKERFILE;
+use constants::{CONTAINER_DOCKERFILE, CONTAINER_SETUP_OXFILE};
 
 #[cfg(test)]
 use docker_embed_extras::{flate2, tar};
@@ -67,11 +81,11 @@ use docker_embed_extras::{flate2, tar};
 ///
 /// Call this from your `build.rs` (build-depending on this
 /// crate). It:
-/// - writes this crate's `embedded-app/Dockerfile` to
-///   `container-python/Dockerfile` in your crate root,
-///   rewriting only when the content changed, removes any
-///   other entries in `container-python/`, and emits the
-///   rerun directives that refresh it when it does;
+/// - writes this crate's `embedded-app/Dockerfile` and
+///   `embedded-app/setup.oxfile` to `container-python/` in
+///   your crate root, rewriting only when the content
+///   changed, removes any other entries there, and emits
+///   the rerun directives that refresh them when they do;
 /// - watches both `container-python/Dockerfile` (in-place
 ///   edits) and `container-python/` (new files) via
 ///   `docker_embed::watch`; Cargo's directory watch tracks
@@ -102,14 +116,14 @@ pub fn prepare_python_container() -> io::Result<PathBuf> {
     Ok(dest_dir)
 }
 
-/// Write the canonical Dockerfile into `dest_dir` and
-/// remove every other entry there. Returns the
-/// Dockerfile path. LF-normalized: the generated file
-/// is a fingerprint input, so a CRLF checkout (or a
-/// CRLF file left by an older helper version) must not
-/// change it away from the LF canonical content every
+/// Write the canonical Dockerfile and setup script into
+/// `dest_dir` and remove every other entry there. Returns
+/// the Dockerfile path. LF-normalized: the generated files
+/// are fingerprint inputs, so a CRLF checkout (or a CRLF
+/// file left by an older helper version) must not change
+/// them away from the LF canonical content every
 /// platform's staging was built or vendored with. The
-/// managed context holds exactly one file: stray
+/// managed context holds exactly these two files: stray
 /// entries would pollute the Docker context fingerprint.
 fn materialize_python_container(dest_dir: &Path) -> io::Result<PathBuf> {
     let dest = dest_dir.join("Dockerfile");
@@ -118,9 +132,16 @@ fn materialize_python_container(dest_dir: &Path) -> io::Result<PathBuf> {
         fs::create_dir_all(dest_dir)?;
         fs::write(&dest, &canonical)?;
     }
+    let setup_dest = dest_dir.join("setup.oxfile");
+    let canonical_setup: Vec<u8> = LineEnding::normalize(CONTAINER_SETUP_OXFILE).into_bytes();
+    if fs::read(&setup_dest).ok().as_deref() != Some(canonical_setup.as_slice()) {
+        fs::create_dir_all(dest_dir)?;
+        fs::write(&setup_dest, &canonical_setup)?;
+    }
     if let Ok(entries) = fs::read_dir(dest_dir) {
         for entry in entries.flatten() {
-            if entry.file_name() != "Dockerfile" {
+            let name = entry.file_name();
+            if name != "Dockerfile" && name != "setup.oxfile" {
                 let path = entry.path();
                 if path.is_dir() {
                     let _ = fs::remove_dir_all(&path);
@@ -329,9 +350,23 @@ impl PythonInterpreter {
     /// returned [`ExecOutput`]; nonzero script exits return
     /// `Ok` with the exit code set.
     pub fn run(&self, script: &Path, args: &[String]) -> Result<ExecOutput, String> {
-        // One DSL program total (in `spawn` below); blocking
-        // completion is spawn + wait, same captured output.
-        Ok(self.spawn(script, args)?.wait())
+        // One DSL program total (in `spawn_with_env` below);
+        // blocking completion is spawn + wait, same captured output.
+        self.run_with_env(script, args, &[])
+    }
+
+    /// Run `script` to completion like [`PythonInterpreter::run`],
+    /// with `env` entries set in the child process environment
+    /// only (plain `NAME`/`value` pairs). The host process
+    /// environment is never mutated, and the values never appear
+    /// in the script's argv.
+    pub fn run_with_env(
+        &self,
+        script: &Path,
+        args: &[String],
+        env: &[(&str, &str)],
+    ) -> Result<ExecOutput, String> {
+        Ok(self.spawn_with_env(script, args, env)?.wait())
     }
 
     /// Spawn `script` with the interpreter as a long-lived OxDock
@@ -341,8 +376,48 @@ impl PythonInterpreter {
     /// `try_wait`, read live output via its capture accessors,
     /// and `kill` or drop it to terminate the script.
     pub fn spawn(&self, script: &Path, args: &[String]) -> Result<SpawnedExec, String> {
+        self.spawn_with_env(script, args, &[])
+    }
+
+    /// Spawn `script` like [`PythonInterpreter::spawn`], with
+    /// `env` entries set in the child process environment only:
+    /// each entry becomes an `ENV` step spliced into the spawn
+    /// DSL program just before its `RUN` step, so the host
+    /// process environment is never mutated and the values never
+    /// appear in any argv. Names must be non-empty and free of
+    /// `=` and NUL; values must be free of NUL. `PYTHONHOME` is
+    /// managed by the embedded runtime and is rejected. Values
+    /// are template-escaped before splicing, so `{{ ... }}`
+    /// sequences in a value stay literal.
+    pub fn spawn_with_env(
+        &self,
+        script: &Path,
+        args: &[String],
+        env: &[(&str, &str)],
+    ) -> Result<SpawnedExec, String> {
+        for (name, value) in env {
+            if name.is_empty() || name.contains('=') || name.contains('\0') {
+                return Err(format!("invalid environment variable name {name:?}"));
+            }
+            if value.contains('\0') {
+                return Err(format!(
+                    "environment variable {name:?} value contains a NUL byte"
+                ));
+            }
+            if name.eq_ignore_ascii_case("PYTHONHOME") {
+                return Err(
+                    "PYTHONHOME is managed by the embedded runtime and cannot be set via env"
+                        .to_string(),
+                );
+            }
+        }
         let root = self.guarded_root()?;
-        oxdock_spawn!(&root, args: self.script_args(script, args), {
+        // `oxdock!` emits bare `oxdock_parser::` paths; bring the
+        // module into scope for the expansion, as `oxdock_exec!`
+        // and `oxdock_spawn!` do internally.
+        let mut steps = {
+            use docker_embed_extras::oxdock::oxdock_parser;
+            oxdock! {
             IMPORT [STD];
             TYPE STRINGS = LIST<STRING>;
             TYPE FLAGS = MAP<home: STRING, script: STRING>;
@@ -366,8 +441,40 @@ impl PythonInterpreter {
             };
             LET $tail: STRINGS = GET($parsed, "positionals", []);
             RUN ["{{ $python }}", "{{ $flags.script }}", $tail];
-        })
-        .map_err(|err| err.to_string())
+            }
+        };
+        if !env.is_empty() {
+            // Splice one ENV step per entry immediately before the
+            // RUN step, in caller order (later entries win).
+            // Values ride as escaped template text: every `\` is
+            // doubled and every `{{` becomes `\{{`, so caller
+            // values reach the child byte-for-byte and never
+            // expand. (Template lowering expands every string,
+            // literal expressions included; escaping is the
+            // only literal form.)
+            let run_at = steps
+                .iter()
+                .position(|step| matches!(step.kind, StepKind::RunExec { .. } | StepKind::Run(_)))
+                .ok_or_else(|| "spawn DSL lost its RUN step".to_string())?;
+            for (offset, (name, value)) in env.iter().enumerate() {
+                let escaped_value = (*value).replace('\\', "\\\\").replace("{{", "\\{{");
+                steps.insert(
+                    run_at + offset,
+                    Step {
+                        guard: None,
+                        kind: StepKind::Env {
+                            key: (*name).to_string(),
+                            value: Arg::String(escaped_value, true),
+                        },
+                        scope: ScopeMarkers::NONE,
+                        line: 0,
+                        col: 0,
+                    },
+                );
+            }
+        }
+        spawn_steps_captured(&root, steps, Some(self.script_args(script, args)))
+            .map_err(|err| err.to_string())
     }
 
     fn guarded_root(&self) -> Result<GuardedPath, String> {
@@ -476,6 +583,109 @@ mod tests {
             "PYTHONHOME not staged: {stdout}"
         );
         assert!(stdout.contains("arg=--flag"), "argv not staged: {stdout}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn spawn_with_env_sets_child_env_without_argv_or_host_mutation() {
+        let tarball =
+            tarball_with(&[("bin/python", b"#!/bin/sh\necho \"key=$SOME_KEY arg=$2\"\n")]);
+        let interpreter = PythonInterpreter::from_tarball(&tarball).expect("instantiate");
+        let script = interpreter.root().join("app.py");
+        fs::write(&script, b"").expect("write script");
+        let mut output = interpreter
+            .run_with_env(&script, &[], &[("SOME_KEY", "secret-value")])
+            .expect("run with env");
+        assert_eq!(output.exit_code, 0);
+        let stdout = output.stdout_string().expect("stdout");
+        assert!(
+            stdout.contains("key=secret-value"),
+            "child env not set: {stdout}"
+        );
+        assert!(
+            !stdout.contains("arg=secret-value"),
+            "env value leaked into argv: {stdout}"
+        );
+        assert!(
+            std::env::var_os("SOME_KEY").is_none(),
+            "host process env must not be mutated"
+        );
+        assert!(
+            interpreter
+                .spawn_with_env(&script, &[], &[("BAD=NAME", "x")])
+                .is_err(),
+            "invalid env name must be rejected"
+        );
+        for (name, value) in [("", "x"), ("A\0B", "x"), ("A", "x\0y")] {
+            assert!(
+                interpreter
+                    .spawn_with_env(&script, &[], &[(name, value)])
+                    .is_err(),
+                "invalid env pair ({name:?}, {value:?}) must be rejected"
+            );
+        }
+        let pyhome_err = interpreter
+            .spawn_with_env(&script, &[], &[("PYTHONHOME", "/elsewhere")])
+            .err()
+            .expect("PYTHONHOME must be rejected");
+        assert!(
+            pyhome_err.contains("PYTHONHOME"),
+            "rejection names PYTHONHOME: {pyhome_err}"
+        );
+        for reserved in ["pythonhome", "PythonHome"] {
+            assert!(
+                interpreter
+                    .spawn_with_env(&script, &[], &[(reserved, "/elsewhere")])
+                    .is_err(),
+                "reserved name {reserved:?} must be rejected case-insensitively"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn spawn_with_env_keeps_template_like_values_literal() {
+        // Template syntax, whitespace, and newlines in caller
+        // values must reach the child byte-for-byte: values
+        // are template-escaped before splicing, so nothing
+        // expands `{{ ... }}` or reads the host environment.
+        // Duplicate keys resolve last-wins, in caller order.
+        let tarball = tarball_with(&[(
+            "bin/python",
+            b"#!/bin/sh\nprintf 'A=[%s] B=[%s] C=[%s] D=[%s] E=[%s] F=[%s] DUP=[%s]\\n' \"$TA\" \"$TB\" \"$TC\" \"$TD\" \"$TE\" \"$TF\" \"$DUP\"\n",
+        )]);
+        let interpreter = PythonInterpreter::from_tarball(&tarball).expect("instantiate");
+        let script = interpreter.root().join("app.py");
+        fs::write(&script, b"").expect("write script");
+        let mut output = interpreter
+            .run_with_env(
+                &script,
+                &[],
+                &[
+                    ("TA", "{{ $python }}"),
+                    ("TB", "{{ env:PATH }}"),
+                    ("TC", "{{ unclosed"),
+                    ("TD", "  spaced\nvalue  "),
+                    ("TE", ""),
+                    ("TF", "C:\\path\\{{literal}}"),
+                    ("DUP", "first"),
+                    ("DUP", "second"),
+                ],
+            )
+            .expect("run with env");
+        assert_eq!(output.exit_code, 0);
+        let stdout = output.stdout_string().expect("stdout");
+        for expected in [
+            "A=[{{ $python }}]",
+            "B=[{{ env:PATH }}]",
+            "C=[{{ unclosed]",
+            "D=[  spaced\nvalue  ]",
+            "E=[]",
+            "F=[C:\\path\\{{literal}}]",
+            "DUP=[second]",
+        ] {
+            assert!(stdout.contains(expected), "missing {expected:?}: {stdout}");
+        }
     }
 
     // tar::Builder refuses `..` paths itself, so hand-roll raw
@@ -623,7 +833,19 @@ mod tests {
             .map(|entry| entry.file_name())
             .collect();
         names.sort();
-        assert_eq!(names, vec![std::ffi::OsString::from("Dockerfile")]);
+        assert_eq!(
+            names,
+            vec![
+                std::ffi::OsString::from("Dockerfile"),
+                std::ffi::OsString::from("setup.oxfile")
+            ]
+        );
+        let written_setup = fs::read(dest_dir.join("setup.oxfile")).expect("read setup.oxfile");
+        let canonical_setup: Vec<u8> = LineEnding::normalize(CONTAINER_SETUP_OXFILE).into_bytes();
+        assert_eq!(
+            written_setup, canonical_setup,
+            "setup.oxfile must be LF-canonical"
+        );
 
         // Idempotent: a second run leaves the same file.
         materialize_python_container(&dest_dir).expect("materialize again");

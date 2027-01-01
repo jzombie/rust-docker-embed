@@ -1,0 +1,121 @@
+# Standalone release-binary smoke runner:
+# build, stage alone, drive.
+#
+# Single implementation behind both entry points:
+# - root `action.yml` (installs OxDock, invokes this
+#   file from the action checkout)
+# - release-smoke.yml smoke legs (invoke this file
+#   directly from the $RUNNER_TEMP pipeline copy; no
+#   second OxDock install, no in-workspace pipeline
+#   copy during the build)
+#
+# Env in (SMOKE_* forwarded to the driver):
+#   SMOKE_PACKAGE (required), SMOKE_BIN_NAME (default:
+#   package), SMOKE_DRIVER_INPUT (driver oxfile,
+#   workspace-relative or absolute; empty resolves the
+#   workspace copy first, else $ACTION_PATH's copy),
+#   SMOKE_MODE, SMOKE_ARGS, SMOKE_EXPECTED_STDOUT,
+#   SMOKE_PORT_PREFIX_REGEX, SMOKE_PORT, SMOKE_READY_PATH,
+#   RUNNER_TEMP (required), WORKSPACE_PATH (default:
+#   cwd), ACTION_PATH (default: derived in-script by
+#   callers; required only for the fallback branch).
+#
+# Contract:
+#   Build:  `cargo build --release -p <package>` runs
+#           HERE (stage 1), inheriting the toolchain
+#           env declared below. Never `cargo test
+#           --release` (test harness in the checkout,
+#           not the shipped artifact).
+#   Stage:  binary alone in $RUNNER_TEMP/smoke-<bin>
+#   Env:    two-stage isolation. Stage 1 (this file)
+#           inherits SMOKE_* plus the non-seeded cargo
+#           toolchain vars below (HOME, USERPROFILE,
+#           SystemRoot, ProgramFiles, TEMP/TMP, APPDATA
+#           and friends are OxDock-seeded defaults and
+#           need no declaration). Stage 2
+#           (release-binary.oxfile)
+#           declares only SMOKE_* inputs, so no CARGO_*
+#           or toolchain var crosses into the staged
+#           binary under test. RUN children get a
+#           scrubbed env by default either way.
+#   Drive:  driver subprocess with cwd = staging dir
+#           and SMOKE_BIN set (ENV below)
+
+IMPORT [STD];
+INHERIT_ENV [SMOKE_PACKAGE, SMOKE_BIN_NAME, SMOKE_DRIVER_INPUT, SMOKE_MODE, SMOKE_ARGS, SMOKE_EXPECTED_STDOUT, SMOKE_PORT_PREFIX_REGEX, SMOKE_PORT, SMOKE_READY_PATH, RUNNER_TEMP, WORKSPACE_PATH, ACTION_PATH];
+# Only non-seeded vars: OxDock auto-seeds HOME/
+# USERPROFILE, SystemRoot, COMSPEC, ProgramFiles(...),
+# TEMP/TMP, APPDATA/LOCALAPPDATA, PATH, TMPDIR (see
+# rust-oxdock ENV_CONTRACTS.md). CARGO_TARGET_DIR must
+# be declared for the script itself to read it below.
+INHERIT_ENV [CARGO_HOME, RUSTUP_HOME, CARGO_TARGET_DIR, RUSTFLAGS, CC, CXX, PKG_CONFIG_PATH];
+[family:unix] INHERIT_ENV [SDKROOT];
+WORKSPACE LOCAL;
+TYPE STRINGS = LIST<STRING>;
+
+LET $pkg: STRING = TEXT_TRIM(env:SMOKE_PACKAGE);
+IF $pkg == "" { FAIL "SMOKE_PACKAGE is empty or unset"; }
+LET $bin_name: STRING = TEXT_TRIM(env:SMOKE_BIN_NAME);
+IF $bin_name == "" { $bin_name = $pkg; }
+
+RUN ["cargo", "build", "--release", "-p", "{{ $pkg }}"];
+
+LET $compile_info: MAP<ANY> = COMPILE_INFO();
+LET $host: STRING = $compile_info.host;
+LET $ext: STRING = "";
+IF TEXT_MATCH($host, "windows") { $ext = ".exe"; }
+
+LET $runner_temp: STRING = TEXT_TRIM(env:RUNNER_TEMP);
+IF $runner_temp == "" { FAIL "RUNNER_TEMP is empty or unset"; }
+LET $stage: STRING = "{{ $runner_temp }}/smoke-{{ $bin_name }}";
+
+# Built-binary source: $CARGO_TARGET_DIR/release when
+# the caller overrides the target dir (relative values
+# resolve against the workspace cwd), else the default
+# target/release.
+LET $cwd: STRING = CWD();
+LET $ctd: STRING = TEXT_TRIM(env:CARGO_TARGET_DIR);
+LET $src_bin: STRING = "target/release/{{ $bin_name }}{{ $ext }}";
+LET $ctd_absolute: BOOL = false;
+IF $ctd != "" {
+  IF TEXT_STARTS_WITH($ctd, "/") || TEXT_MATCH($ctd, "^[A-Za-z]:[/\\\\]") {
+    $src_bin = "{{ $ctd }}/release/{{ $bin_name }}{{ $ext }}";
+    $ctd_absolute = true;
+  } ELSE {
+    $src_bin = "{{ $cwd }}/{{ $ctd }}/release/{{ $bin_name }}{{ $ext }}";
+  }
+}
+
+WORKSPACE SYSTEM;
+IF EXISTS($stage) { REMOVE --recursive $stage; }
+MKDIR $stage;
+IF $ctd_absolute {
+  COPY --from-workspace SYSTEM "{{ $src_bin }}" "{{ $stage }}/{{ $bin_name }}{{ $ext }}";
+} ELSE {
+  COPY --from-workspace LOCAL "{{ $src_bin }}" "{{ $stage }}/{{ $bin_name }}{{ $ext }}";
+}
+WORKSPACE LOCAL;
+
+# Default WORKSPACE_PATH to cwd while in WORKSPACE LOCAL.
+LET $ws: STRING = TEXT_TRIM(env:WORKSPACE_PATH);
+IF $ws == "" { $ws = CWD(); }
+
+# Driver resolution: switch to SYSTEM before checking absolute paths.
+WORKSPACE SYSTEM;
+LET $driver: STRING = TEXT_TRIM(env:SMOKE_DRIVER_INPUT);
+IF $driver != "" {
+  IF !TEXT_STARTS_WITH($driver, "/") && !TEXT_MATCH($driver, "^[A-Za-z]:[/\\\\]") {
+    $driver = "{{ $ws }}/{{ $driver }}";
+  }
+} ELSE IF EXISTS("{{ $ws }}/.oxdock/smoke/release-binary.oxfile") {
+  $driver = "{{ $ws }}/.oxdock/smoke/release-binary.oxfile";
+} ELSE {
+  LET $action_path: STRING = TEXT_TRIM(env:ACTION_PATH);
+  IF $action_path == "" { FAIL "ACTION_PATH is empty or unset and no workspace smoke driver exists"; }
+  $driver = "{{ $action_path }}/.oxdock/smoke/release-binary.oxfile";
+}
+ECHO "driver: {{ $driver }}";
+
+ENV SMOKE_BIN={{ $stage }}/{{ $bin_name }}{{ $ext }}
+WORKDIR $stage;
+RUN ["oxdock", "{{ $driver }}"];

@@ -2,8 +2,11 @@ name: Prebuilt containers
 description: |
   Downloads the staging bundle produced by the
   prebuild-containers reusable workflow on Linux hosts
-  and runs .oxdock/hooks/pre-build.oxfile, which unpacks
-  it into this checkout with OxDock's UNARCHIVE, so
+  and runs the workspace .oxdock/hooks/pre-build.oxfile,
+  falling back to this repo's copy resolved from the
+  action path when the caller workspace carries none,
+  which unpacks it into this checkout with OxDock's
+  UNARCHIVE, so
   compile-time embeds validate against their fingerprint
   and never invoke Docker on this OS. Pair with a prior
   producer run that uploads the `prebuilt-containers`
@@ -40,7 +43,11 @@ runs:
       shell: bash
       env:
         OXDOCK_PRE_BUILD_ARTIFACT_DIR: .oxdock-pre-build-artifact
-      run: oxdock .oxdock/hooks/pre-build.oxfile
+        WORKSPACE_PATH: ${{ github.workspace }}
+        ACTION_PATH: ${{ github.action_path }}
+      # Shared resolution (workspace hook first, else
+      # this repo's copy beside the script).
+      run: bash "$ACTION_PATH/../../../.oxdock/hooks/run-pre-build.sh"
 
     - name: Clean pre-build artifact staging
       if: always()

@@ -17,7 +17,7 @@ type to `instantiate`. Declare a second asset alongside
 the first to embed two versions in one binary.
 
 Your app code stays yours: this crate contains no application
-code at all. See [`examples/python/`](../../../../examples/python/README.md)
+code at all. See [`examples/python/`]({{ $global.workspace_url }}/blob/main/examples/python/README.md)
 for a complete runnable version.
 
 ## Use it
@@ -53,7 +53,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 write your script there (the example writes its embedded
 `app.py` next to the interpreter) and pass its path to
 `run`/`spawn`. Arguments after `--` in your own CLI are forwarded
-to the script as-is.
+to the script as-is. When a script needs configuration, prefer
+`run_with_env`/`spawn_with_env` over argv for anything sensitive:
+their `env` entries land in the child process environment only,
+never in the host process environment or the script's argv.
 
 ## Adding Python packages
 
@@ -90,6 +93,65 @@ embed_python! {
   and publish the triple with `publish_python_triple` (see the
   crate docs).
 
+### Leaving bundled weight out (`exclude`)
+
+Wheels ship more than runtime needs: test suites, C++
+headers, `__pycache__`, and all of it inflates the embedded
+tarball. The optional `exclude` field is your explicit list
+of things *not* to keep from the bundle, applied literally
+in the container; nothing is inferred:
+
+```rust,ignore
+embed_python! {
+    name: Py313,
+    version: "<version>",
+    build: "<build>",
+    packages: ["mteb==2.28.22", "openai==2.54.0"],
+    exclude: ["**/tests", "**/test", "**/__pycache__", "torch/include", "pip", "pip-*.dist-info"],
+}
+```
+
+- Every entry is a site-packages-relative glob pattern,
+  pruned in the container by the pinned OxDock binary
+  (bootstrapped for every build, checksum-verified
+  against the release `SHA256SUMS`, to run the whole
+  setup script). One rule: patterns anchor at
+  site-packages, so `pip` removes only the top-level
+  package and `torch/include` only that path, while `**`
+  as a whole segment matches at any depth (`**/tests`
+  removes every `tests` directory or file). `*`, `?`,
+  and `[...]` work as in standard globs, so metadata
+  directories can be named by shape (`pip-*.dist-info`)
+  instead of exact versions.
+- Patterns are validated at macro-expansion time (no
+  leading `/`, no `.` or `..` segments, no commas or
+  whitespace, `**` only as a whole segment, balanced
+  `[...]` classes) and ride one comma-joined build arg
+  (`PYTHON_EXCLUDE`). No `./` sigil and no split
+  directory/path lists: depth is spelled with `**` or
+  left out. A pattern crossing a symlink aborts the
+  build instead of deleting through it, via OxDock's
+  guarded workspace.
+- The staging-slot digest covers `exclude` as well as
+  `packages`, so declarations differing only in
+  exclusions stage in disjoint slots. Exclude entry
+  order and duplicates are canonicalized away first.
+- List only what nothing imports at runtime: the macro
+  cannot know whether some package reads its own test data
+  at runtime. This is configuration, not detection.
+- Omitted entirely, `exclude` defaults to
+  `["**/tests", "**/test", "**/__pycache__"]`. An
+  explicit list
+  replaces that default exactly: repeat the defaults if
+  you want them alongside your own entries, or pass
+  `exclude: []` to disable exclusions altogether.
+- The macros crate also declares a test variant
+  (`test_packages` / `test_exclude`): extra packages and
+  a replacement exclusion list for
+  `cfg(any(test, debug_assertions))` builds, so
+  `cargo test` can run bundled tests while release
+  binaries stay slim. See the macros crate docs.
+
 ## Good to know
 
 - The version pair is the `version` / `build` fields of
@@ -106,11 +168,12 @@ embed_python! {
   hashes differently. The container verifies the
   download against its triple's entry before unpacking.
 - Per-triple builds are staged under your crate's
-  `container-artifacts/python-<name>-<version>-<build>[-<packages-digest>]/<triple>/`,
+  `container-artifacts/python-<name>-<version>-<build>[-<digest>]/<triple>/`,
   with `<name>` the lowercased asset name, so
   cross-compiling for Windows/macOS/Linux from one
-  machine works and same-version declarations with
-  different package sets stay in disjoint slots. Keep
+  machine works and same-version declarations with different
+  package sets (or different `exclude` lists) stay in
+  disjoint slots. Keep
   every declaration's staging slot disjoint from the
   others (for example an `app` slot beside the
   `python-...` slot): embeds gather recursively, so a
@@ -122,7 +185,7 @@ embed_python! {
   cache, by design.
 - Shipping a crate that declares a Python asset to crates.io
   needs its staged tree
-  (`container-artifacts/python-<name>-<version>-<build>[-<packages-digest>]/<triple>`,
+  (`container-artifacts/python-<name>-<version>-<build>[-<digest>]/<triple>`,
   with `<name>` the lowercased asset name) force-included
   like other embeds (see the main README's publishing
   section); the tarball is too large for a plain git commit

@@ -1,0 +1,154 @@
+# Generic standalone-binary smoke driver.
+#
+# Verifies a `cargo build --release` binary copied alone
+# into a clean directory (see the root `action.yml`
+# composite action, which builds, stages, and scrubs
+# CARGO_* before invoking this file). Nothing here names
+# a crate, a port mapping, or a route: callers declare
+# the contract through the environment.
+#
+# Inputs (environment):
+# - `SMOKE_BIN` (required): absolute path to the staged
+#   binary.
+# - `SMOKE_MODE`: `oneshot` (default) or `server`.
+# - `SMOKE_ARGS`: extra argv, shell-split (quotes group).
+# - `SMOKE_EXPECTED_STDOUT`: optional substring asserted
+#   in the oneshot stdout, or in the server probe body.
+#   Server mode rejects it without `SMOKE_READY_PATH`
+#   (there would be no body to assert against).
+#
+# Oneshot mode (CLI self-checks such as `--check`):
+# - Runs the binary to completion with SMOKE_ARGS;
+#   a nonzero exit fails the run. Optional substring
+#   assertion on captured stdout.
+#
+# Server mode (long-lived processes):
+# - `SMOKE_PORT_PREFIX_REGEX`: regex stripped from a
+#   stdout line to reveal the port digits after it
+#   (ephemeral-port banners); the mapped/external port
+#   comes first on such lines. Empty: use SMOKE_PORT.
+# - `SMOKE_PORT`: fixed port when no prefix regex.
+# - `SMOKE_READY_PATH`: HTTP path probed with curl until
+#   it answers (each probe is a background task, so a
+#   refused connection retries instead of aborting);
+#   empty means a known port is readiness enough.
+# - The server task is cancelled (killed and reaped)
+#   on every exit path, success and failure alike.
+#
+# OxDock RUN children run with a scrubbed environment
+# (seeded PATH/TMPDIR only), so no CARGO_* variables
+# from the caller reach the binary under test.
+
+IMPORT [STD];
+INHERIT_ENV [SMOKE_BIN, SMOKE_MODE, SMOKE_ARGS, SMOKE_EXPECTED_STDOUT, SMOKE_PORT_PREFIX_REGEX, SMOKE_PORT, SMOKE_READY_PATH];
+WORKSPACE LOCAL;
+TYPE STRINGS = LIST<STRING>;
+
+LET $bin: STRING = TEXT_TRIM(env:SMOKE_BIN);
+IF $bin == "" { FAIL "SMOKE_BIN is empty or unset"; }
+IF !EXISTS($bin) { FAIL "SMOKE_BIN does not exist: {{ $bin }}"; }
+
+LET $mode: STRING = TEXT_TRIM(env:SMOKE_MODE);
+IF $mode == "" { $mode = "oneshot"; }
+LET $args_text: STRING = TEXT_TRIM(env:SMOKE_ARGS);
+LET $args: STRINGS = SHELL_SPLIT_ARGS($args_text);
+LET $expected: STRING = env:SMOKE_EXPECTED_STDOUT;
+
+IF $mode == "oneshot" {
+  LET $out: STRING = RUN [$bin, $args];
+  IF $expected != "" && !CONTAINS($out, $expected) {
+    FAIL "oneshot stdout does not contain expected text '{{ $expected }}':\n{{ $out }}";
+  }
+  ECHO "oneshot smoke passed: {{ $bin }}";
+} ELSE IF $mode == "server" {
+  LET $prefix: STRING = env:SMOKE_PORT_PREFIX_REGEX;
+  LET $port: STRING = TEXT_TRIM(env:SMOKE_PORT);
+  LET $ready_path: STRING = TEXT_TRIM(env:SMOKE_READY_PATH);
+  IF $prefix == "" && $port == "" {
+    FAIL "server mode needs SMOKE_PORT_PREFIX_REGEX (ephemeral port banner) or SMOKE_PORT (fixed port)";
+  }
+  IF $expected != "" && $ready_path == "" {
+    FAIL "server mode asserts SMOKE_EXPECTED_STDOUT against the probe body; declare SMOKE_READY_PATH or drop SMOKE_EXPECTED_STDOUT";
+  }
+
+  LET $server: HANDLE<STRING> = ASYNC {
+    RUN [$bin, $args];
+    RETURN "";
+  };
+
+  # Ephemeral mode: wait for the port digits after the
+  # caller's banner prefix (bounded: 300 polls at 200ms
+  # is 60s, covering slow interpreter extraction).
+  LET $attempts: INT = 0;
+  WHILE $prefix != "" && $port == "" && $attempts < 300 {
+    LET $poll: MAP<state: STRING, ok: BOOL, stdout_tail: STRING, stderr_tail: STRING, truncated_bytes: INT, exit_code?: INT, result?: ANY, error?: STRING> = TASK_POLL($server);
+    IF $poll.state == "finished" {
+      CANCEL $server;
+      FAIL "binary exited before printing a port banner (ok={{ $poll.ok }}):\nstdout: {{ $poll.stdout_tail }}\nstderr: {{ $poll.stderr_tail }}";
+    }
+    FOR $line: STRING IN TEXT_SPLIT($poll.stdout_tail, "\n") {
+      IF TEXT_MATCH($line, $prefix) {
+        LET $rest: STRING = TEXT_REPLACE_REGEX($line, $prefix, "");
+        LET $parts: STRINGS = TEXT_SPLIT($rest, " ");
+        LET $cand: STRING = $parts.0;
+        IF TEXT_MATCH($cand, "^[0-9]+$") { $port = $cand; }
+      }
+    }
+    IF $port == "" {
+      SLEEP 200ms;
+      $attempts = $attempts + 1;
+    }
+  }
+  IF $port == "" {
+    CANCEL $server;
+    FAIL "binary never printed a port banner matching SMOKE_PORT_PREFIX_REGEX";
+  }
+  ECHO "standalone binary listening port {{ $port }}";
+
+  # Readiness probe (skipped when no path declared):
+  # background curl tasks, bounded retries.
+  LET $body: STRING = "";
+  LET $tries: INT = 0;
+  WHILE $ready_path != "" && $body == "" && $tries < 30 {
+    LET $poll: MAP<state: STRING, ok: BOOL, stdout_tail: STRING, stderr_tail: STRING, truncated_bytes: INT, exit_code?: INT, result?: ANY, error?: STRING> = TASK_POLL($server);
+    IF $poll.state == "finished" {
+      CANCEL $server;
+      FAIL "binary exited while probing (ok={{ $poll.ok }}):\nstdout: {{ $poll.stdout_tail }}\nstderr: {{ $poll.stderr_tail }}";
+    }
+    LET $probe: HANDLE<STRING> = ASYNC {
+      LET $o: STRING = RUN ["curl", "-fsS", "--max-time", "5", "http://127.0.0.1:{{ $port }}{{ $ready_path }}"];
+      RETURN $o;
+    };
+    LET $probe_poll: MAP<state: STRING, ok: BOOL, stdout_tail: STRING, stderr_tail: STRING, truncated_bytes: INT, exit_code?: INT, result?: ANY, error?: STRING> = TASK_POLL($probe);
+    LET $probe_tries: INT = 0;
+    WHILE $probe_poll.state == "running" && $probe_tries < 100 {
+      SLEEP 100ms;
+      $probe_tries = $probe_tries + 1;
+      $probe_poll = TASK_POLL($probe);
+    }
+    IF $probe_poll.state == "running" {
+      CANCEL $probe;
+      CANCEL $server;
+      FAIL "readiness probe timed out";
+    }
+    IF $probe_poll.ok {
+      LET $got: STRING = AWAIT $probe;
+      $body = $got;
+    } ELSE {
+      SLEEP 250ms;
+      $tries = $tries + 1;
+    }
+  }
+  IF $ready_path != "" && $body == "" {
+    CANCEL $server;
+    FAIL "binary never answered {{ $ready_path }}";
+  }
+  IF $expected != "" && $ready_path != "" && !CONTAINS($body, $expected) {
+    CANCEL $server;
+    FAIL "probe body does not contain expected text '{{ $expected }}':\n{{ $body }}";
+  }
+  CANCEL $server;
+  ECHO "server smoke passed: {{ $bin }} (port {{ $port }})";
+} ELSE {
+  FAIL "SMOKE_MODE must be oneshot or server, got: {{ $mode }}";
+}
