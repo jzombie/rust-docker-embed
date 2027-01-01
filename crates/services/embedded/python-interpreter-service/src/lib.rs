@@ -6,8 +6,8 @@
 //! and spawns it natively. Which Python version gets
 //! compiled into a binary is the caller's decision: declare
 //! it with [`embed_python`] in your own crate (name,
-//! version, build, optional packages, exclude, and
-//! sha256) and hand
+//! version, build, optional packages, exclude, test
+//! variant fields, and sha256) and hand
 //! the asset struct type to [`PythonInterpreter::instantiate`].
 //! Third-party wheels bundle through the macro's
 //! `packages` list (standard requirement strings, resolved

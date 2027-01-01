@@ -151,6 +151,12 @@ embed_python! {
   replaces that default exactly: repeat the defaults if
   you want them alongside your own entries, or pass
   `exclude: []` to disable exclusions altogether.
+- The macros crate also declares a test variant
+  (`test_packages` / `test_exclude`): extra packages and
+  a replacement exclusion list for
+  `cfg(any(test, debug_assertions))` builds, so
+  `cargo test` can run bundled tests while release
+  binaries stay slim. See the macros crate docs.
 
 ## Good to know
 

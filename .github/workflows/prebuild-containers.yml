@@ -11,6 +11,19 @@ name: prebuild-containers
 # Only the Cargo registry is cached: a restored target/
 # could let Cargo skip macro expansion and produce no
 # staging at all.
+#
+# Reusable across repos: each job checks this repo out,
+# moves it to $RUNNER_TEMP/prebuild-pipeline/, and runs
+# the oxfiles from there, so the caller's workspace stays
+# clean for its directory scans and build fingerprints
+# while the workspace checkout remains the caller's. The
+# pipeline pin derives from this workflow's own identity
+# (job.workflow_ref / job.workflow_sha), so the caller's
+# `uses:` ref is the single source of truth and no
+# pipeline_ref input is needed on GitHub.com; the
+# optional input exists only where that identity is
+# absent (GHES, old runners) and must match the pin.
+# Nothing needs copying into the caller.
 
 on:
   workflow_call:
@@ -20,12 +33,143 @@ on:
         required: false
         type: string
         default: ""
+      pipeline_ref:
+        description: "Pipeline ref override required only where job.workflow_* is unavailable (GitHub Enterprise Server, old runners); must match the uses pin; empty derives the pin on GitHub.com"
+        required: false
+        type: string
+        default: ""
 
 jobs:
+  # The pipeline pin: this workflow's own identity
+  # (job.workflow_*) names it, so the caller's `uses:` ref
+  # is the single source of truth in any caller repo and
+  # callers pass no pin input on GitHub.com. When
+  # job.workflow_sha is set it IS the pin: checkout
+  # consumes it directly, so a branch advancing between
+  # dispatch and checkout cannot abort the run. The one
+  # exception is a local same-repo call with an explicit
+  # ref (release.yml dispatching `staging_branch`): there
+  # job.workflow_* names the caller workflow at the
+  # dispatch ref, so the pipeline follows inputs.ref (or
+  # an explicit pipeline_ref) to the workspace's own ref,
+  # and the recorded checkout SHA pins it downstream.
+  # github.workflow_ref names the CALLER workflow and is
+  # never used as a checkout ref: its branch would
+  # silently unpin to a moving tip of this repo.
+  resolve:
+    name: resolve pipeline pin
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      pipeline_ref: ${{ steps.pin.outputs.ref }}
+      pipeline_sha: ${{ steps.pin-sha.outputs.sha }}
+    steps:
+      - name: Resolve pipeline ref
+        id: pin
+        shell: bash
+        env:
+          PIPELINE_REF_INPUT: ${{ inputs.pipeline_ref }}
+          INPUTS_REF: ${{ inputs.ref }}
+          REPOSITORY: ${{ github.repository }}
+          JOB_WORKFLOW_REF: ${{ job.workflow_ref }}
+          JOB_WORKFLOW_SHA: ${{ job.workflow_sha }}
+          JOB_WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+        run: |
+          set -euo pipefail
+          expected_sha=""
+          if [ -n "$JOB_WORKFLOW_REPOSITORY" ] && [ "$JOB_WORKFLOW_REPOSITORY" != "jzombie/rust-docker-embed" ]; then
+            echo "job.workflow_repository is '$JOB_WORKFLOW_REPOSITORY', not this pipeline: refusing to derive a pin from a foreign workflow identity" >&2
+            exit 1
+          fi
+          if [ -n "$JOB_WORKFLOW_REF" ] && [[ "$JOB_WORKFLOW_REF" != jzombie/rust-docker-embed/*@* ]]; then
+            echo "job.workflow_ref '$JOB_WORKFLOW_REF' is not a jzombie/rust-docker-embed workflow ref with an @ref suffix: refusing to derive a pin from it" >&2
+            exit 1
+          fi
+          if [ -z "$JOB_WORKFLOW_SHA" ]; then
+            if [ -z "$PIPELINE_REF_INPUT" ]; then
+              echo "job.workflow_sha is empty and pipeline_ref is not set (GitHub Enterprise Server or an old runner without called-workflow identity): pass pipeline_ref matching the uses pin, or upgrade the runner" >&2
+              exit 1
+            fi
+            if [[ "$PIPELINE_REF_INPUT" == refs/tags/* || "$PIPELINE_REF_INPUT" == refs/heads/* ]]; then
+              echo "pipeline_ref must be a plain tag, branch, or commit SHA without refs/tags/ or refs/heads/: got '$PIPELINE_REF_INPUT'" >&2
+              exit 1
+            fi
+            ref="$PIPELINE_REF_INPUT"
+          else
+            if [ "$JOB_WORKFLOW_REPOSITORY" != "jzombie/rust-docker-embed" ]; then
+              echo "job.workflow_repository is '$JOB_WORKFLOW_REPOSITORY', not this pipeline, although job.workflow_sha is set: refusing to trust a partial called-workflow identity" >&2
+              exit 1
+            fi
+            derived_ref="${JOB_WORKFLOW_REF##*@}"
+            derived_ref="${derived_ref#refs/tags/}"
+            derived_ref="${derived_ref#refs/heads/}"
+            if [ "$JOB_WORKFLOW_REPOSITORY" = "$REPOSITORY" ] && { [ -n "$PIPELINE_REF_INPUT" ] || [ -n "$INPUTS_REF" ]; }; then
+              # Local same-repo call: job.workflow_* names
+              # the caller workflow at its dispatch ref,
+              # which need not be the workspace ref (a
+              # release dispatched from main with
+              # staging_branch=pre-release). The pipeline
+              # follows the workspace ref instead; an
+              # explicit pipeline_ref wins over inputs.ref.
+              ref="${PIPELINE_REF_INPUT:-$INPUTS_REF}"
+            else
+              # Check out the pinned SHA itself, never the
+              # mutable branch/tag it was derived from:
+              # the branch may advance between dispatch
+              # and checkout, and aborting on that race
+              # would fail runs a direct SHA checkout
+              # completes identically.
+              ref="$JOB_WORKFLOW_SHA"
+              expected_sha="$JOB_WORKFLOW_SHA"
+              if [ -n "$PIPELINE_REF_INPUT" ] && [ "$PIPELINE_REF_INPUT" != "$derived_ref" ] && [ "$PIPELINE_REF_INPUT" != "$JOB_WORKFLOW_SHA" ]; then
+                echo "pipeline_ref '$PIPELINE_REF_INPUT' disagrees with the pin derived from job.workflow_ref ('$derived_ref'): the uses pin that invoked this workflow is the single source of truth on runners with called-workflow identity" >&2
+                exit 1
+              fi
+            fi
+          fi
+          if [ -z "$ref" ]; then
+            echo "pipeline_ref resolved empty: refusing to check out an unpinned pipeline" >&2
+            exit 1
+          fi
+          if [[ "$ref" == *$'\n'* || "$ref" == *$'\r'* || "$ref" == *..* || "$ref" == *//* || "$ref" == -* || "$ref" == .* || "$ref" == /* || "$ref" == */ || "$ref" == *. || "$ref" == */.* || "$ref" == *./* || "$ref" =~ \.lock(/|$) || ! "$ref" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]]; then
+            echo "pipeline_ref must be a plain tag, branch, or commit SHA: got '$ref'" >&2
+            exit 1
+          fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "expected_sha=$expected_sha" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout prebuild pipeline (this repo)
+        uses: actions/checkout@v7
+        with:
+          repository: jzombie/rust-docker-embed
+          ref: ${{ steps.pin.outputs.ref }}
+          path: .prebuild-pipeline
+          persist-credentials: false
+
+      - name: Pin the pipeline SHA
+        id: pin-sha
+        shell: bash
+        env:
+          # Non-empty only when the pin step checked out
+          # job.workflow_sha directly; empty for the
+          # mutable-ref fallbacks (local staging ref,
+          # GHES pipeline_ref), whose recorded SHA below
+          # is the pin downstream jobs consume.
+          EXPECTED_SHA: ${{ steps.pin.outputs.expected_sha }}
+        run: |
+          set -euo pipefail
+          sha="$(git -C .prebuild-pipeline rev-parse HEAD)"
+          if [ -n "$EXPECTED_SHA" ] && [ "$sha" != "$EXPECTED_SHA" ]; then
+            echo "checked-out pipeline SHA $sha does not match the pinned workflow SHA $EXPECTED_SHA: checkout did not honor the pin" >&2
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
   discover:
     name: discover
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    needs: resolve
     outputs:
       matrix: ${{ steps.discover.outputs.matrix }}
     steps:
@@ -33,6 +177,26 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
+
+      - name: Checkout prebuild pipeline (this repo)
+        uses: actions/checkout@v7
+        with:
+          repository: jzombie/rust-docker-embed
+          # Pinned SHA recorded by resolve, verified there.
+          ref: ${{ needs.resolve.outputs.pipeline_sha }}
+          path: .prebuild-pipeline
+          persist-credentials: false
+
+      # Out of the caller's workspace before anything
+      # scans or builds it: discover globs **/Cargo.toml
+      # and **/*.rs, and caller build scripts fingerprint
+      # and track context trees under the workspace root.
+      - name: Move prebuild pipeline out of the workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/prebuild-pipeline"
+          mv .prebuild-pipeline "$RUNNER_TEMP/prebuild-pipeline"
 
       - name: Install OxDock
         uses: jzombie/rust-oxdock@v0.62.0-alpha
@@ -42,13 +206,13 @@ jobs:
 
       - name: Discover prebuild legs
         id: discover
-        run: oxdock .github/actions/prebuilt-containers/discover.oxfile
+        run: oxdock "$RUNNER_TEMP/prebuild-pipeline/.github/actions/prebuilt-containers/discover.oxfile"
 
   prebuild:
     name: prebuild ${{ matrix.leg.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    needs: discover
+    needs: [discover, resolve]
     strategy:
       fail-fast: false
       matrix:
@@ -58,6 +222,26 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
+
+      - name: Checkout prebuild pipeline (this repo)
+        uses: actions/checkout@v7
+        with:
+          repository: jzombie/rust-docker-embed
+          # Pinned SHA recorded by resolve, verified there.
+          ref: ${{ needs.resolve.outputs.pipeline_sha }}
+          path: .prebuild-pipeline
+          persist-credentials: false
+
+      # Out of the caller's workspace before anything
+      # scans or builds it: discover globs **/Cargo.toml
+      # and **/*.rs, and caller build scripts fingerprint
+      # and track context trees under the workspace root.
+      - name: Move prebuild pipeline out of the workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/prebuild-pipeline"
+          mv .prebuild-pipeline "$RUNNER_TEMP/prebuild-pipeline"
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
@@ -83,7 +267,7 @@ jobs:
           PREBUILD_LEG_PACKAGE: ${{ matrix.leg.package }}
           PREBUILD_LEG_TRIPLE: ${{ matrix.leg.triple }}
           PREBUILD_LEG_KIND: ${{ matrix.leg.kind }}
-        run: oxdock .github/actions/prebuilt-containers/build-leg.oxfile
+        run: oxdock "$RUNNER_TEMP/prebuild-pipeline/.github/actions/prebuilt-containers/build-leg.oxfile"
 
       - name: Upload leg staging
         uses: actions/upload-artifact@v7
@@ -97,12 +281,32 @@ jobs:
     name: collect
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    needs: prebuild
+    needs: [prebuild, resolve]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
+
+      - name: Checkout prebuild pipeline (this repo)
+        uses: actions/checkout@v7
+        with:
+          repository: jzombie/rust-docker-embed
+          # Pinned SHA recorded by resolve, verified there.
+          ref: ${{ needs.resolve.outputs.pipeline_sha }}
+          path: .prebuild-pipeline
+          persist-credentials: false
+
+      # Out of the caller's workspace before anything
+      # scans or builds it: discover globs **/Cargo.toml
+      # and **/*.rs, and caller build scripts fingerprint
+      # and track context trees under the workspace root.
+      - name: Move prebuild pipeline out of the workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/prebuild-pipeline"
+          mv .prebuild-pipeline "$RUNNER_TEMP/prebuild-pipeline"
 
       - name: Install OxDock
         uses: jzombie/rust-oxdock@v0.62.0-alpha
@@ -117,7 +321,7 @@ jobs:
           path: legs
 
       - name: Collect leg staging
-        run: oxdock .github/actions/prebuilt-containers/collect.oxfile
+        run: oxdock "$RUNNER_TEMP/prebuild-pipeline/.github/actions/prebuilt-containers/collect.oxfile"
 
       - name: Upload prebuilt containers
         uses: actions/upload-artifact@v7

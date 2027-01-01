@@ -1,0 +1,4 @@
+# Python tests live beside the app they test, inside this
+# container context, but are not shipped in the embedded
+# asset or the docker build context.
+tests/

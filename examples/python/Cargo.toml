@@ -16,3 +16,8 @@ docker-embed-python-interpreter-service.workspace = true
 [build-dependencies]
 docker-embed.workspace = true
 docker-embed-python-interpreter-service.workspace = true
+
+[dev-dependencies]
+# OxDock spawn lifecycle for tests/smoke.rs: the spawn
+# macro expands to absolute `::oxdock::` paths.
+oxdock.workspace = true

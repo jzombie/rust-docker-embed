@@ -604,6 +604,7 @@ dependencies = [
  "docker-embed",
  "docker-embed-extras",
  "docker-embed-python-interpreter-service",
+ "oxdock",
 ]
 
 [[package]]

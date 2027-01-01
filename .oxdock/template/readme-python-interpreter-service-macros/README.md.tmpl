@@ -20,6 +20,8 @@ embed_python! {
     build: "<build>",
     packages: ["flask==3.1.0"],
     exclude: ["**/tests", "**/__pycache__", "torch/include"],
+    test_packages: ["pytest==9.2.0"],
+    test_exclude: ["**/__pycache__"],
     sha256: { "x86_64-unknown-linux-gnu": "<hex>" },
 }
 ```
@@ -47,10 +49,29 @@ embed_python! {
   disables exclusions). Exclude entry order and
   duplicates do not affect the staging slot. See the
   [service crate docs]({{ $global.python_service_docs_url }}).
+- `test_packages` (optional): extra requirement strings
+  bundled only into the test variant (see below). Same
+  rules as `packages`; appended to them, never replacing.
+- `test_exclude` (optional): exclusion list for the test
+  variant only, replacing the release `exclude` list
+  exactly (`[]` disables exclusions there). Same glob
+  rules as `exclude`. Omitted, the test variant inherits
+  the release exclusions.
 - `sha256` (optional): the CPython download hash, checked
   in the container before unpacking. One hex string for
   single-triple builds, or a per-triple map when
   cross-compiling.
+
+When `test_packages` is non-empty or `test_exclude` is
+present, the expansion declares two variants: the test
+variant for `cfg(any(test, debug_assertions))` builds
+(test harnesses and debug binaries) and the release
+variant for everything else. Only the active branch
+expands, so only its staging slot is built; the variant
+marker in the test slot digest keeps the slots distinct
+even when the effective lists match. The typical use is
+bundling tests directories and a test runner such as
+pytest for `cargo test` while release binaries stay slim.
 
 The expansion declares against the `container-python`
 context that `prepare_python_container` materializes, and

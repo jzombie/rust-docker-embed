@@ -13,6 +13,9 @@ struct EmbedPythonInput {
     packages: Vec<LitStr>,
     exclude: Vec<LitStr>,
     exclude_seen: bool,
+    test_packages: Vec<LitStr>,
+    test_exclude: Vec<LitStr>,
+    test_exclude_seen: bool,
     sha256: Option<Sha256Input>,
 }
 
@@ -29,6 +32,12 @@ const VERSION_FIELD: &str = "version";
 const BUILD_FIELD: &str = "build";
 const PACKAGES_FIELD: &str = "packages";
 const EXCLUDE_FIELD: &str = "exclude";
+const TEST_PACKAGES_FIELD: &str = "test_packages";
+const TEST_EXCLUDE_FIELD: &str = "test_exclude";
+
+/// Digest marker distinguishing the test-variant slot from
+/// a release slot with identical effective lists.
+const TEST_VARIANT_MARKER: &str = "variant:test";
 
 /// Glob patterns excluded when `exclude` is omitted: the
 /// universal dead weight every wheel ships and nothing
@@ -251,6 +260,10 @@ impl Parse for EmbedPythonInput {
         let mut packages_seen = false;
         let mut exclude: Vec<LitStr> = Vec::new();
         let mut exclude_seen = false;
+        let mut test_packages: Vec<LitStr> = Vec::new();
+        let mut test_packages_seen = false;
+        let mut test_exclude: Vec<LitStr> = Vec::new();
+        let mut test_exclude_seen = false;
         let mut sha256: Option<Sha256Input> = None;
         while !input.is_empty() {
             let field: Ident = input.parse()?;
@@ -326,6 +339,44 @@ impl Parse for EmbedPythonInput {
                         }
                     }
                 }
+                TEST_PACKAGES_FIELD => {
+                    if test_packages_seen {
+                        return Err(err(
+                            field_span,
+                            format!("duplicate `{TEST_PACKAGES_FIELD}` field in embed_python!"),
+                        ));
+                    }
+                    test_packages_seen = true;
+                    let content;
+                    bracketed!(content in input);
+                    while !content.is_empty() {
+                        let lit: LitStr = content.parse()?;
+                        check_package(&lit.value(), lit.span())?;
+                        test_packages.push(lit);
+                        if !content.is_empty() {
+                            content.parse::<Token![,]>()?;
+                        }
+                    }
+                }
+                TEST_EXCLUDE_FIELD => {
+                    if test_exclude_seen {
+                        return Err(err(
+                            field_span,
+                            format!("duplicate `{TEST_EXCLUDE_FIELD}` field in embed_python!"),
+                        ));
+                    }
+                    test_exclude_seen = true;
+                    let content;
+                    bracketed!(content in input);
+                    while !content.is_empty() {
+                        let lit: LitStr = content.parse()?;
+                        check_exclude_entry(&lit.value(), lit.span())?;
+                        test_exclude.push(lit);
+                        if !content.is_empty() {
+                            content.parse::<Token![,]>()?;
+                        }
+                    }
+                }
                 SHA256_FIELD => {
                     if sha256.is_some() {
                         return Err(err(
@@ -375,7 +426,7 @@ impl Parse for EmbedPythonInput {
                     return Err(err(
                         field_span,
                         format!(
-                            "unknown embed_python! field `{other}`: expected one of {NAME_FIELD}, {VERSION_FIELD}, {BUILD_FIELD}, {PACKAGES_FIELD}, {EXCLUDE_FIELD}, {SHA256_FIELD}"
+                            "unknown embed_python! field `{other}`: expected one of {NAME_FIELD}, {VERSION_FIELD}, {BUILD_FIELD}, {PACKAGES_FIELD}, {EXCLUDE_FIELD}, {TEST_PACKAGES_FIELD}, {TEST_EXCLUDE_FIELD}, {SHA256_FIELD}"
                         ),
                     ));
                 }
@@ -407,8 +458,110 @@ impl Parse for EmbedPythonInput {
             packages,
             exclude,
             exclude_seen,
+            test_packages,
+            test_exclude,
+            test_exclude_seen,
             sha256,
         })
+    }
+}
+
+/// Staging slot for one variant. The digest covers the
+/// packages, the canonicalized exclusions, and (for the
+/// test variant) a marker, so variants never overwrite
+/// each other's staging. A declaration with no packages,
+/// no exclusions, and no variant marker keeps the
+/// historical unsuffixed slot.
+fn slot_for(
+    name_lower: &str,
+    version: &str,
+    build: &str,
+    package_values: &[String],
+    exclude_patterns: &[String],
+    variant_marker: Option<&str>,
+) -> String {
+    if package_values.is_empty() && exclude_patterns.is_empty() && variant_marker.is_none() {
+        format!("python-{name_lower}-{version}-{build}")
+    } else {
+        let mut digest_input: Vec<String> = package_values.to_vec();
+        if !exclude_patterns.is_empty() {
+            digest_input.push(format!("exclude:{}", exclude_patterns.join(",")));
+        }
+        if let Some(marker) = variant_marker {
+            digest_input.push(marker.to_string());
+        }
+        format!(
+            "python-{name_lower}-{version}-{build}-{}",
+            slot_digest(&digest_input)
+        )
+    }
+}
+
+/// Build args for one variant: version/build/triple, the
+/// comma-joined packages and exclusions when non-empty,
+/// and the optional CPython hashes. The canonicalized
+/// exclude patterns ride as the single prune build arg
+/// (comma-joined; patterns contain no commas by
+/// validation). One hash rides `PYTHON_SHA256`; a
+/// per-triple map rides `PYTHON_SHA256_MAP`
+/// (`triple=hash` comma-joined) and the container selects
+/// the entry for its `$PYTHON_TRIPLE` (failing when none
+/// matches), so cross-triple builds each verify against
+/// their own archive's digest.
+fn variant_args(
+    version: &str,
+    build: &str,
+    package_values: &[String],
+    exclude_patterns: &[String],
+    sha256: &Option<Sha256Input>,
+) -> Vec<String> {
+    let mut args = vec![
+        format!("PYTHON_VERSION={version}"),
+        format!("PYTHON_BUILD={build}"),
+        "PYTHON_TRIPLE={{ env:OXDOCK_PYTHON_TRIPLE }}".to_string(),
+    ];
+    if !package_values.is_empty() {
+        args.push(format!("PYTHON_PACKAGES={}", package_values.join(",")));
+    }
+    if !exclude_patterns.is_empty() {
+        args.push(format!("PYTHON_EXCLUDE={}", exclude_patterns.join(",")));
+    }
+    match sha256 {
+        Some(Sha256Input::Single(hash)) => {
+            args.push(format!("PYTHON_SHA256={hash}"));
+        }
+        Some(Sha256Input::PerTriple(entries)) => {
+            let joined = entries
+                .iter()
+                .map(|(triple, hash)| format!("{triple}={hash}"))
+                .collect::<Vec<_>>()
+                .join(",");
+            args.push(format!("PYTHON_SHA256_MAP={joined}"));
+        }
+        None => {}
+    }
+    args
+}
+
+/// One `docker_embed!` block for a variant slot.
+fn docker_embed_block(name: &Ident, slot: &str, args: &[String]) -> TokenStream2 {
+    let out_dir = LitStr::new(
+        &format!("container-artifacts/{slot}/{{{{ env:OXDOCK_PYTHON_TRIPLE }}}}"),
+        Span::call_site(),
+    );
+    let arg_lits: Vec<LitStr> = args
+        .iter()
+        .map(|arg| LitStr::new(arg, Span::call_site()))
+        .collect();
+    quote! {
+        ::docker_embed::docker_embed! {
+            name: #name,
+            context: "container-python",
+            dest: "dist",
+            out_dir: #out_dir,
+            build_args: [#(#arg_lits),*],
+            inherit_env: [OXDOCK_PYTHON_TRIPLE],
+        }
     }
 }
 
@@ -446,75 +599,65 @@ fn expand(input: EmbedPythonInput) -> TokenStream2 {
     // or the container cache key.
     exclude_patterns.sort_unstable();
     exclude_patterns.dedup();
-    let slot = if package_values.is_empty() && exclude_patterns.is_empty() {
-        format!("python-{name_lower}-{version}-{build}")
-    } else {
-        let mut digest_input = package_values;
-        if !exclude_patterns.is_empty() {
-            digest_input.push(format!("exclude:{}", exclude_patterns.join(",")));
-        }
-        format!(
-            "python-{name_lower}-{version}-{build}-{}",
-            slot_digest(&digest_input)
-        )
-    };
-    let out_dir = LitStr::new(
-        &format!("container-artifacts/{slot}/{{{{ env:OXDOCK_PYTHON_TRIPLE }}}}"),
-        Span::call_site(),
+    let slot = slot_for(
+        &name_lower,
+        &version,
+        &build,
+        &package_values,
+        &exclude_patterns,
+        None,
     );
-    let mut args = vec![
-        format!("PYTHON_VERSION={version}"),
-        format!("PYTHON_BUILD={build}"),
-        "PYTHON_TRIPLE={{ env:OXDOCK_PYTHON_TRIPLE }}".to_string(),
-    ];
-    if !input.packages.is_empty() {
-        let joined = input
-            .packages
-            .iter()
-            .map(|lit| lit.value())
-            .collect::<Vec<_>>()
-            .join(",");
-        args.push(format!("PYTHON_PACKAGES={joined}"));
+    let release_args = variant_args(
+        &version,
+        &build,
+        &package_values,
+        &exclude_patterns,
+        &input.sha256,
+    );
+    let release_block = docker_embed_block(&name, &slot, &release_args);
+    let has_test_variant = input.test_exclude_seen || !input.test_packages.is_empty();
+    if !has_test_variant {
+        return release_block;
     }
-    // The canonicalized exclude patterns ride as the single
-    // prune build arg (comma-joined; patterns contain no
-    // commas by validation).
-    if !exclude_patterns.is_empty() {
-        args.push(format!("PYTHON_EXCLUDE={}", exclude_patterns.join(",")));
-    }
-    // One hash rides `PYTHON_SHA256`; a per-triple map rides
-    // `PYTHON_SHA256_MAP` (`triple=hash` comma-joined) and
-    // the container selects the entry for its
-    // `$PYTHON_TRIPLE` (failing when none matches), so
-    // cross-triple builds each verify against their own
-    // archive's digest.
-    match &input.sha256 {
-        Some(Sha256Input::Single(hash)) => {
-            args.push(format!("PYTHON_SHA256={hash}"));
-        }
-        Some(Sha256Input::PerTriple(entries)) => {
-            let joined = entries
-                .iter()
-                .map(|(triple, hash)| format!("{triple}={hash}"))
-                .collect::<Vec<_>>()
-                .join(",");
-            args.push(format!("PYTHON_SHA256_MAP={joined}"));
-        }
-        None => {}
-    }
-    let arg_lits: Vec<LitStr> = args
-        .iter()
-        .map(|arg| LitStr::new(arg, Span::call_site()))
-        .collect();
+    // Test variant: `test_packages` extend the release
+    // packages and `test_exclude` replaces the release
+    // exclusions (omitted: the release list applies). The
+    // variant marker keeps its slot distinct even when the
+    // effective lists happen to match the release ones.
+    // Twin cfg-gated blocks: only the active branch
+    // expands, so only its staging slot is ever built or
+    // embedded (debug builds and test harnesses get the
+    // test bundle; release builds stay slim).
+    let mut test_package_values = package_values;
+    test_package_values.extend(input.test_packages.iter().map(|lit| lit.value()));
+    let mut test_exclude_patterns: Vec<String> = if input.test_exclude_seen {
+        input.test_exclude.iter().map(|lit| lit.value()).collect()
+    } else {
+        exclude_patterns.clone()
+    };
+    test_exclude_patterns.sort_unstable();
+    test_exclude_patterns.dedup();
+    let test_slot = slot_for(
+        &name_lower,
+        &version,
+        &build,
+        &test_package_values,
+        &test_exclude_patterns,
+        Some(TEST_VARIANT_MARKER),
+    );
+    let test_args = variant_args(
+        &version,
+        &build,
+        &test_package_values,
+        &test_exclude_patterns,
+        &input.sha256,
+    );
+    let test_block = docker_embed_block(&name, &test_slot, &test_args);
     quote! {
-        ::docker_embed::docker_embed! {
-            name: #name,
-            context: "container-python",
-            dest: "dist",
-            out_dir: #out_dir,
-            build_args: [#(#arg_lits),*],
-            inherit_env: [OXDOCK_PYTHON_TRIPLE],
-        }
+        #[cfg(not(any(test, debug_assertions)))]
+        #release_block
+        #[cfg(any(test, debug_assertions))]
+        #test_block
     }
 }
 
@@ -523,7 +666,8 @@ fn expand(input: EmbedPythonInput) -> TokenStream2 {
 ///
 /// Required: `name`, `version`, `build`.
 ///
-/// Optional: `packages`, `exclude`, `sha256`.
+/// Optional: `packages`, `exclude`, `sha256`, and the
+/// test-variant pair `test_packages`, `test_exclude`.
 ///
 /// `exclude` (bundled things to leave out):
 /// site-packages-relative glob patterns, one rule for all:
@@ -532,6 +676,22 @@ fn expand(input: EmbedPythonInput) -> TokenStream2 {
 /// `[...]` work as in standard globs.
 /// - Omitted: `["**/tests", "**/test", "**/__pycache__"]`.
 /// - Explicit list replaces the default; `[]` disables.
+///
+/// Test variant: when `test_packages` is non-empty or
+/// `test_exclude` is present, a second declaration is
+/// emitted for `cfg(any(test, debug_assertions))` builds
+/// beside the release one for all other builds. Only the
+/// active branch expands, so only its slot is built.
+/// `test_packages` entries (same rules as `packages`) are
+/// appended to the release packages; `test_exclude`
+/// entries (same rules as `exclude`) replace the release
+/// exclusions, and `test_exclude: []` disables them. When
+/// `test_exclude` is omitted, the release exclusions
+/// apply to the test variant too. The variant marker in
+/// its slot digest keeps the slots distinct even when the
+/// effective lists match. Typical use: keep tests
+/// directories plus a test runner (pytest) out of release
+/// binaries while `cargo test` bundles them.
 ///
 /// Staging slot:
 /// `container-artifacts/python-<lowercased-name>-<version>-<build>[-<digest>]/<triple>/`.
@@ -771,6 +931,193 @@ mod tests {
             assert!(
                 parse_expand(&declaration).is_ok(),
                 "glob pattern {good:?} must be accepted: {declaration}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_variant_emits_cfg_gated_twin_slots() {
+        let expanded = parse_expand(
+            "name: P, version: \"1\", build: \"2\", \
+             packages: [\"mteb==2.28.22\"], \
+             exclude: [\"**/tests\", \"**/test\", \"**/__pycache__\", \"torch/include\", \"pip\", \"pip-*.dist-info\"], \
+             test_packages: [\"pytest==9.2.0\"], \
+             test_exclude: [\"**/__pycache__\", \"torch/include\", \"pip\", \"pip-*.dist-info\"]",
+        )
+        .expect("valid test-variant declaration expands");
+        // Two blocks, gated apart: release outside
+        // test/debug builds, test variant inside them.
+        assert_eq!(
+            expanded.matches("container-artifacts").count(),
+            2,
+            "twin blocks expected: {expanded}"
+        );
+        assert!(
+            expanded.contains("not (any (test"),
+            "release block must be cfg-not gated: {expanded}"
+        );
+        assert_eq!(
+            expanded.matches("debug_assertions").count(),
+            2,
+            "both gates must name debug_assertions: {expanded}"
+        );
+        let release_joined = "**/__pycache__,**/test,**/tests,pip,pip-*.dist-info,torch/include";
+        let test_joined = "**/__pycache__,pip,pip-*.dist-info,torch/include";
+        let release_digest = slot_digest(&[
+            "mteb==2.28.22".to_string(),
+            format!("exclude:{release_joined}"),
+        ]);
+        assert!(
+            expanded.contains(&format!("python-p-1-2-{release_digest}/")),
+            "release slot must keep the pre-variant digest: {expanded}"
+        );
+        let test_digest = slot_digest(&[
+            "mteb==2.28.22".to_string(),
+            "pytest==9.2.0".to_string(),
+            format!("exclude:{test_joined}"),
+            TEST_VARIANT_MARKER.to_string(),
+        ]);
+        assert!(
+            expanded.contains(&format!("python-p-1-2-{test_digest}/")),
+            "test slot carries packages, exclusions, and marker: {expanded}"
+        );
+        assert_ne!(release_digest, test_digest, "variants stage apart");
+        // Test-only packages and exclusions appear once:
+        // in the test block only.
+        assert_eq!(
+            expanded
+                .matches("PYTHON_PACKAGES=mteb==2.28.22,pytest==9.2.0")
+                .count(),
+            1,
+            "extended packages ride the test block only: {expanded}"
+        );
+        assert_eq!(
+            expanded.matches("pytest").count(),
+            1,
+            "pytest must not leak into the release block: {expanded}"
+        );
+        assert_eq!(
+            expanded
+                .matches(&format!("PYTHON_EXCLUDE={release_joined}"))
+                .count(),
+            1,
+            "release exclusions ride the release block only: {expanded}"
+        );
+        assert_eq!(
+            expanded
+                .matches(&format!("PYTHON_EXCLUDE={test_joined}"))
+                .count(),
+            1,
+            "test exclusions ride the test block only: {expanded}"
+        );
+    }
+
+    #[test]
+    fn test_variant_inherits_release_exclude_without_test_exclude() {
+        let expanded = parse_expand(
+            "name: P, version: \"1\", build: \"2\", \
+             packages: [\"flask==3.1.0\"], test_packages: [\"pytest==9.2.0\"]",
+        )
+        .expect("test-packages-only declaration expands");
+        assert_eq!(
+            expanded.matches("container-artifacts").count(),
+            2,
+            "{expanded}"
+        );
+        assert_eq!(
+            expanded
+                .matches("PYTHON_EXCLUDE=**/__pycache__,**/test,**/tests")
+                .count(),
+            2,
+            "omitted test_exclude inherits the release list: {expanded}"
+        );
+        let test_digest = slot_digest(&[
+            "flask==3.1.0".to_string(),
+            "pytest==9.2.0".to_string(),
+            "exclude:**/__pycache__,**/test,**/tests".to_string(),
+            TEST_VARIANT_MARKER.to_string(),
+        ]);
+        assert!(
+            expanded.contains(&format!("python-p-1-2-{test_digest}/")),
+            "test slot: {expanded}"
+        );
+    }
+
+    #[test]
+    fn test_variant_without_test_packages_reuses_release_packages() {
+        let expanded = parse_expand(
+            "name: P, version: \"1\", build: \"2\", \
+             packages: [\"flask==3.1.0\"], exclude: [\"pip\"], test_exclude: []",
+        )
+        .expect("test-exclude-only declaration expands");
+        assert_eq!(
+            expanded.matches("container-artifacts").count(),
+            2,
+            "{expanded}"
+        );
+        assert_eq!(
+            expanded.matches("PYTHON_PACKAGES=flask==3.1.0").count(),
+            2,
+            "both variants carry the release packages: {expanded}"
+        );
+        assert_eq!(
+            expanded.matches("PYTHON_EXCLUDE=").count(),
+            1,
+            "only the release block prunes: {expanded}"
+        );
+        let test_digest =
+            slot_digest(&["flask==3.1.0".to_string(), TEST_VARIANT_MARKER.to_string()]);
+        assert!(
+            expanded.contains(&format!("python-p-1-2-{test_digest}/")),
+            "test slot: {expanded}"
+        );
+    }
+
+    #[test]
+    fn without_test_variant_fields_expansion_stays_single_and_ungated() {
+        let expanded =
+            parse_expand("name: P, version: \"1\", build: \"2\", packages: [\"flask==3.1.0\"]")
+                .expect("plain declaration expands");
+        assert_eq!(
+            expanded.matches("container-artifacts").count(),
+            1,
+            "single block without variant fields: {expanded}"
+        );
+        assert!(
+            !expanded.contains("debug_assertions"),
+            "no cfg gate without a variant: {expanded}"
+        );
+    }
+
+    #[test]
+    fn rejects_bad_test_variant_entries_and_duplicates() {
+        for bad in [
+            (
+                "name: P, version: \"1\", build: \"2\", test_exclude: [\"../evil\"]",
+                "test_exclude entries follow the exclude rules",
+            ),
+            (
+                "name: P, version: \"1\", build: \"2\", test_packages: [\"-pytest\"]",
+                "test_packages entries follow the package rules",
+            ),
+            (
+                "name: P, version: \"1\", build: \"2\", test_packages: [\"pytest==9.2.0,pluggy\"]",
+                "commas would split the joined build arg",
+            ),
+            (
+                "name: P, version: \"1\", build: \"2\", test_exclude: [\"a\"], test_exclude: [\"b\"]",
+                "duplicate test_exclude field",
+            ),
+            (
+                "name: P, version: \"1\", build: \"2\", test_packages: [\"pytest\"], test_packages: [\"pluggy\"]",
+                "duplicate test_packages field",
+            ),
+        ] {
+            assert!(
+                parse_expand(bad.0).is_err(),
+                "{} must be rejected: {}",
+                bad.1,
+                bad.0
             );
         }
     }
