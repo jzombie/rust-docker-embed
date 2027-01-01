@@ -17,6 +17,8 @@
 #   vite.dev_port: DEFAULT_DEV_PORT in the vite dev
 #     service's constants module.
 #   python.example_port: PORT in the python example app.
+#   python_service_docs_url: docs.rs URL of the python
+#     interpreter service crate, from its manifest name.
 # It also regenerates each crate template's values.json: the
 # crates are enumerated from [workspace] members in the root
 # manifest, each member's [package] name feeds its template's
@@ -100,6 +102,8 @@ LET $workspace: STRING = $manifest.package.name
 LET $workspace_url: STRING = $manifest.package.repository
 LET $license_mit_url: STRING = "{{ $workspace_url }}/blob/main/LICENSE-MIT"
 LET $license_apache_url: STRING = "{{ $workspace_url }}/blob/main/LICENSE-APACHE"
+LET $python_service_pkg: MAP<ANY> = LOAD_TOML("crates/services/embedded/python-interpreter-service/Cargo.toml")
+LET $python_service_docs_url: STRING = "https://docs.rs/{{ $python_service_pkg.package.name }}"
 
 LET $python_src: STRING = READ "examples/python/src/main.rs"
 LET $python_lines: LIST<STRING> = TEXT_SPLIT($python_src, "\n")
@@ -214,6 +218,7 @@ TYPE GLOBAL_VALUES = MAP<
     example_port: INT,
     version: STRING
   >,
+  python_service_docs_url: STRING,
   version: STRING,
   vite: MAP<
     dev_port: INT
@@ -231,6 +236,7 @@ LET $values: GLOBAL_VALUES = {
     example_port: INT($python_example_port),
     version: $python_version
   },
+  python_service_docs_url: $python_service_docs_url,
   version: $version,
   vite: {
     dev_port: INT($vite_dev_port)

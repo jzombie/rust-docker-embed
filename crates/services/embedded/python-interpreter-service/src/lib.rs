@@ -6,13 +6,25 @@
 //! and spawns it natively. Which Python version gets
 //! compiled into a binary is the caller's decision: declare
 //! it with [`embed_python`] in your own crate (name,
-//! version, build, optional packages and sha256) and hand
+//! version, build, optional packages, exclude, and
+//! sha256) and hand
 //! the asset struct type to [`PythonInterpreter::instantiate`].
 //! Third-party wheels bundle through the macro's
 //! `packages` list (standard requirement strings, resolved
-//! per target triple at build time). To customize the
-//! build steps beyond that, declare a generic
-//! `docker_embed!` asset against your own container
+//! per target triple at build time).
+//!
+//! `exclude` leaves bundled weight out: bare entries
+//! name directories deleted at any depth under
+//! site-packages; entries with `/` or a `./` prefix are
+//! exact site-packages-relative paths. Entries are
+//! literal only, and a path crossing a symlink is
+//! rejected. Omitted, `exclude` defaults to
+//! `["tests", "test", "__pycache__"]`; `exclude: []`
+//! disables it. Exclusions join `packages` in the
+//! staging-slot digest (`[-<digest>]` suffix).
+//!
+//! To customize the build steps beyond that, declare a
+//! generic `docker_embed!` asset against your own container
 //! directory instead and publish the triple with
 //! [`publish_python_triple`]. Each call extracts
 //! a fresh, isolated tree, and

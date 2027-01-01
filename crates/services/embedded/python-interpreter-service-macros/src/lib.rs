@@ -1,26 +1,4 @@
-//! Thin wrapper over `docker_embed!` for the common embedded
-//! Python declaration shape.
-//!
-//! Fields:
-//! - `name`: asset struct to generate (required).
-//! - `version`: CPython version string (required).
-//! - `build`: python-build-standalone build date (required).
-//! - `packages`: optional requirement strings, comma-joined
-//!   into the `PYTHON_PACKAGES` build arg.
-//! - `sha256`: optional SHA-256 of the CPython download,
-//!   verified in the container before unpacking: either one
-//!   64-hex-digit string (single-triple builds) or a
-//!   per-triple map (`sha256: { "x86_64-unknown-linux-gnu":
-//!   "<hex>", ... }`), since each triple's archive hashes
-//!   differently.
-//!
-//! The expansion declares against the `container-python`
-//! context that `prepare_python_container` materializes, with
-//! a staging slot derived from the declaration:
-//! `container-artifacts/python-<lowercased-name>-<version>-<build>[-<packages-digest>]/<triple>/`
-//! (the digest suffix appears only when `packages` is
-//! non-empty), and the triple from
-//! `{{ env:OXDOCK_PYTHON_TRIPLE }}`.
+#![doc = include_str!("../README.md")]
 
 use proc_macro::TokenStream;
 use proc_macro2::{Span, TokenStream as TokenStream2};
@@ -33,6 +11,8 @@ struct EmbedPythonInput {
     version: LitStr,
     build: LitStr,
     packages: Vec<LitStr>,
+    exclude: Vec<LitStr>,
+    exclude_seen: bool,
     sha256: Option<Sha256Input>,
 }
 
@@ -48,6 +28,14 @@ const NAME_FIELD: &str = "name";
 const VERSION_FIELD: &str = "version";
 const BUILD_FIELD: &str = "build";
 const PACKAGES_FIELD: &str = "packages";
+const EXCLUDE_FIELD: &str = "exclude";
+
+/// Directory names excluded when `exclude` is omitted:
+/// the universal dead weight every wheel ships and nothing
+/// imports at runtime. An explicit `exclude` list (even
+/// empty) replaces this default exactly: package-specific
+/// paths like `torch/include` are never part of it.
+const DEFAULT_EXCLUDE_DIRS: &[&str] = &["tests", "test", "__pycache__"];
 const SHA256_FIELD: &str = "sha256";
 
 fn err(span: Span, message: impl Into<String>) -> Error {
@@ -104,17 +92,62 @@ fn check_package(value: &str, span: Span) -> syn::Result<()> {
     Ok(())
 }
 
+/// Shape of one `exclude` entry: a literal
+/// site-packages-relative path.
+///
+/// Form:
+/// - Bare name (`tests`): directory at any depth.
+/// - Path (`torch/include`): exact relative path.
+/// - `./` prefix (`./pip`, `./six.py`): exact path,
+///   prefix stripped before use.
+///
+/// Rules:
+/// - Characters: `[A-Za-z0-9._/-]` only.
+/// - No `*` globs: literal to `rm`, pattern to `find`.
+/// - No segment starting with `-`.
+/// - No empty, `.`, or `..` segment.
+/// - No whitespace, commas, or shell metacharacters:
+///   entries are comma-joined, then word-split.
+fn check_exclude_entry(value: &str, span: Span) -> syn::Result<()> {
+    let relative = value.strip_prefix("./").unwrap_or(value);
+    let invalid = relative.is_empty()
+        || relative.starts_with('/')
+        || relative.ends_with('/')
+        || relative
+            .chars()
+            .any(|c| !(c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/')))
+        || relative.split('/').any(|segment| {
+            segment.is_empty() || segment == "." || segment == ".." || segment.starts_with('-')
+        });
+    if invalid {
+        return Err(err(
+            span,
+            format!(
+                "embed_python! exclude entry `{value}` must be a literal site-packages-relative path using only [A-Za-z0-9._/-] characters, with no `*` globs, no segments starting with `-`, no leading/trailing/doubled `/` (one exact `./` prefix is allowed), and no `.` or `..` segments (entries are comma-joined; no whitespace, commas, or shell metacharacters)"
+            ),
+        ));
+    }
+    Ok(())
+}
+
 /// Deterministic short digest (low 48 bits of FNV-1a 64,
-/// rendered as exactly 12 hex digits) of a `packages` list,
-/// so declarations sharing name/version/build but bundling
-/// different wheels get disjoint staging slots instead of
-/// overwriting each other's. The mask is what makes the
-/// width fixed: `{hash:012x}` alone only zero-pads, so a
-/// 64-bit hash would render 16 digits (12–15 when its top
-/// bits happen to be zero).
-fn packages_digest(packages: &[String]) -> String {
+/// rendered as exactly 12 hex digits) of `entries`:
+///
+/// - `packages`, in declared order (not sorted or
+///   deduplicated)
+/// - tagged `exclude_dirs:` / `exclude_paths:` entries,
+///   canonicalized (sorted, deduplicated) by the caller
+///   and omitted when empty
+///
+/// Declarations sharing name/version/build but bundling
+/// different wheels or exclusions get disjoint staging
+/// slots instead of overwriting each other's. The mask is
+/// what makes the width fixed: `{hash:012x}` alone only
+/// zero-pads, so a 64-bit hash would render 16 digits
+/// (12-15 when its top bits happen to be zero).
+fn slot_digest(entries: &[String]) -> String {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in packages.join(",").bytes() {
+    for byte in entries.join(",").bytes() {
         hash ^= u64::from(byte);
         hash = hash.wrapping_mul(0x100_0000_01b3);
     }
@@ -167,6 +200,8 @@ impl Parse for EmbedPythonInput {
         let mut build: Option<LitStr> = None;
         let mut packages: Vec<LitStr> = Vec::new();
         let mut packages_seen = false;
+        let mut exclude: Vec<LitStr> = Vec::new();
+        let mut exclude_seen = false;
         let mut sha256: Option<Sha256Input> = None;
         while !input.is_empty() {
             let field: Ident = input.parse()?;
@@ -223,6 +258,25 @@ impl Parse for EmbedPythonInput {
                         }
                     }
                 }
+                EXCLUDE_FIELD => {
+                    if exclude_seen {
+                        return Err(err(
+                            field_span,
+                            format!("duplicate `{EXCLUDE_FIELD}` field in embed_python!"),
+                        ));
+                    }
+                    exclude_seen = true;
+                    let content;
+                    bracketed!(content in input);
+                    while !content.is_empty() {
+                        let lit: LitStr = content.parse()?;
+                        check_exclude_entry(&lit.value(), lit.span())?;
+                        exclude.push(lit);
+                        if !content.is_empty() {
+                            content.parse::<Token![,]>()?;
+                        }
+                    }
+                }
                 SHA256_FIELD => {
                     if sha256.is_some() {
                         return Err(err(
@@ -272,7 +326,7 @@ impl Parse for EmbedPythonInput {
                     return Err(err(
                         field_span,
                         format!(
-                            "unknown embed_python! field `{other}`: expected one of {NAME_FIELD}, {VERSION_FIELD}, {BUILD_FIELD}, {PACKAGES_FIELD}, {SHA256_FIELD}"
+                            "unknown embed_python! field `{other}`: expected one of {NAME_FIELD}, {VERSION_FIELD}, {BUILD_FIELD}, {PACKAGES_FIELD}, {EXCLUDE_FIELD}, {SHA256_FIELD}"
                         ),
                     ));
                 }
@@ -302,6 +356,8 @@ impl Parse for EmbedPythonInput {
             version,
             build,
             packages,
+            exclude,
+            exclude_seen,
             sha256,
         })
     }
@@ -315,18 +371,59 @@ fn expand(input: EmbedPythonInput) -> TokenStream2 {
     // stripped spelling; the generated struct keeps the
     // raw ident via `#name` below.
     let name_lower = name.clone().unraw().to_string().to_lowercase();
-    // Declarations with packages carry a digest of the
-    // package list in their slot, so same-name/version/
-    // build declarations bundling different wheels (say,
-    // behind different features) never overwrite each
-    // other's staging.
+    // Declarations with packages, or with a non-empty
+    // effective `exclude` list, carry a digest of those
+    // lists in their slot, so same-name/version/build
+    // declarations bundling different wheels (say, behind
+    // different features) never overwrite each other's
+    // staging. Declarations with neither (no packages and
+    // an explicit `exclude: []`) keep the historical
+    // unsuffixed slot. Omitted `exclude` is non-empty by
+    // default, so it always counts toward the digest.
     let package_values: Vec<String> = input.packages.iter().map(|lit| lit.value()).collect();
-    let slot = if package_values.is_empty() {
+    // Omitted `exclude` falls back to the default directory
+    // names; an explicit list (even empty) replaces it.
+    let exclude_values: Vec<String> = if input.exclude_seen {
+        input.exclude.iter().map(|lit| lit.value()).collect()
+    } else {
+        DEFAULT_EXCLUDE_DIRS.iter().map(|s| s.to_string()).collect()
+    };
+    // Partition mechanically on the declared entries:
+    // bare names are directory names deleted at any depth;
+    // entries with `/`, and exact `./`-prefixed entries
+    // with the prefix stripped, are site-packages-relative
+    // paths deleted exactly. Both lists are canonicalized
+    // (sorted, deduplicated) before digesting and before
+    // becoming build args, so entry order and repetition
+    // in the declaration cannot change the slot or the
+    // container cache key.
+    let mut exclude_dirs: Vec<String> = exclude_values
+        .iter()
+        .filter(|entry| !entry.starts_with("./") && !entry.contains('/'))
+        .cloned()
+        .collect();
+    let mut exclude_paths: Vec<String> = exclude_values
+        .iter()
+        .filter(|entry| entry.starts_with("./") || entry.contains('/'))
+        .map(|entry| entry.strip_prefix("./").unwrap_or(entry).to_string())
+        .collect();
+    exclude_dirs.sort_unstable();
+    exclude_dirs.dedup();
+    exclude_paths.sort_unstable();
+    exclude_paths.dedup();
+    let slot = if package_values.is_empty() && exclude_dirs.is_empty() && exclude_paths.is_empty() {
         format!("python-{name_lower}-{version}-{build}")
     } else {
+        let mut digest_input = package_values;
+        if !exclude_dirs.is_empty() {
+            digest_input.push(format!("exclude_dirs:{}", exclude_dirs.join(",")));
+        }
+        if !exclude_paths.is_empty() {
+            digest_input.push(format!("exclude_paths:{}", exclude_paths.join(",")));
+        }
         format!(
             "python-{name_lower}-{version}-{build}-{}",
-            packages_digest(&package_values)
+            slot_digest(&digest_input)
         )
     };
     let out_dir = LitStr::new(
@@ -346,6 +443,14 @@ fn expand(input: EmbedPythonInput) -> TokenStream2 {
             .collect::<Vec<_>>()
             .join(",");
         args.push(format!("PYTHON_PACKAGES={joined}"));
+    }
+    // The canonicalized exclude lists partitioned above
+    // ride as the two prune build args.
+    if !exclude_dirs.is_empty() {
+        args.push(format!("PYTHON_EXCLUDE_DIRS={}", exclude_dirs.join(",")));
+    }
+    if !exclude_paths.is_empty() {
+        args.push(format!("PYTHON_EXCLUDE_PATHS={}", exclude_paths.join(",")));
     }
     // One hash rides `PYTHON_SHA256`; a per-triple map rides
     // `PYTHON_SHA256_MAP` (`triple=hash` comma-joined) and
@@ -383,6 +488,25 @@ fn expand(input: EmbedPythonInput) -> TokenStream2 {
     }
 }
 
+/// Declares an embedded CPython asset over
+/// `docker_embed!`.
+///
+/// Required: `name`, `version`, `build`.
+///
+/// Optional: `packages`, `exclude`, `sha256`.
+///
+/// `exclude` (bundled things to leave out):
+/// - Bare name: directory deleted at any depth under
+///   site-packages.
+/// - Path with `/`, or `./` prefix: exact
+///   site-packages-relative path.
+/// - Omitted: `["tests", "test", "__pycache__"]`.
+/// - Explicit list replaces the default; `[]` disables.
+///
+/// Staging slot:
+/// `container-artifacts/python-<lowercased-name>-<version>-<build>[-<digest>]/<triple>/`.
+/// The digest suffix is omitted only with no packages
+/// and `exclude: []`.
 #[proc_macro]
 pub fn embed_python(input: TokenStream) -> TokenStream {
     let input = syn::parse_macro_input!(input as EmbedPythonInput);
@@ -408,7 +532,11 @@ mod tests {
         .expect("valid input expands");
         assert!(expanded.contains(":: docker_embed :: docker_embed"));
         assert!(expanded.contains("\"container-python\""));
-        let digest = packages_digest(&["orjson==3.13.0".to_string(), "msgpack==1.2.4".to_string()]);
+        let digest = slot_digest(&[
+            "orjson==3.13.0".to_string(),
+            "msgpack==1.2.4".to_string(),
+            "exclude_dirs:__pycache__,test,tests".to_string(),
+        ]);
         assert!(
             expanded.contains(&format!(
                 "\"container-artifacts/python-py313-3.13.18-20261215-{digest}/{{{{ env:OXDOCK_PYTHON_TRIPLE }}}}\""
@@ -423,6 +551,172 @@ mod tests {
             "packages comma-join into one build arg: {expanded}"
         );
         assert!(expanded.contains("[OXDOCK_PYTHON_TRIPLE]"));
+        // No exclusions declared: the default directory
+        // exclusions apply, and no paths.
+        assert!(
+            expanded.contains("\"PYTHON_EXCLUDE_DIRS=__pycache__,test,tests\""),
+            "omitted exclude falls back to the default dirs (canonical order): {expanded}"
+        );
+        assert!(
+            !expanded.contains("PYTHON_EXCLUDE_PATHS"),
+            "default excludes no paths: {expanded}"
+        );
+    }
+
+    #[test]
+    fn explicit_empty_exclude_disables_the_default() {
+        let expanded = parse_expand(
+            "name: Py313, version: \"3.13.18\", build: \"20261215\", \
+             packages: [\"flask==3.1.0\"], exclude: []",
+        )
+        .expect("empty exclude expands");
+        assert!(
+            !expanded.contains("PYTHON_EXCLUDE"),
+            "explicit empty exclude emits no exclusion args: {expanded}"
+        );
+        let digest = slot_digest(&["flask==3.1.0".to_string()]);
+        assert!(
+            expanded.contains(&format!("python-py313-3.13.18-20261215-{digest}/")),
+            "explicit empty exclude keeps the packages-only slot: {expanded}"
+        );
+    }
+
+    #[test]
+    fn expands_exclude_declarations_literally() {
+        let expanded = parse_expand(
+            "name: Py313, version: \"3.13.18\", build: \"20261215\", \
+             packages: [\"mteb==2.28.22\"], \
+             exclude: [\"tests\", \"test\", \"__pycache__\", \"torch/include\", \"./pip\", \"./six.py\"]",
+        )
+        .expect("valid exclude declaration expands");
+        // Bare names (no `/`) are directory names matched at
+        // any depth; entries with `/` are exact paths; a
+        // `./` prefix is also exact (and stripped), which
+        // is how only the top-level `pip` directory, or a
+        // top-level file like `six.py`, is named. Both
+        // lists ride canonicalized (sorted, deduplicated).
+        assert!(
+            expanded.contains("\"PYTHON_EXCLUDE_DIRS=__pycache__,test,tests\""),
+            "bare exclude entries comma-join into DIRS: {expanded}"
+        );
+        assert!(
+            expanded.contains("\"PYTHON_EXCLUDE_PATHS=pip,six.py,torch/include\""),
+            "exact exclude entries comma-join into PATHS: {expanded}"
+        );
+        // The slot digest covers exclude too, so the same
+        // declaration without exclusions stages elsewhere.
+        let with_exclude = slot_digest(&[
+            "mteb==2.28.22".to_string(),
+            "exclude_dirs:__pycache__,test,tests".to_string(),
+            "exclude_paths:pip,six.py,torch/include".to_string(),
+        ]);
+        assert!(
+            expanded.contains(&format!("python-py313-3.13.18-20261215-{with_exclude}/")),
+            "slot digest includes exclude entries: {expanded}"
+        );
+        let without_exclude = slot_digest(&["mteb==2.28.22".to_string()]);
+        assert!(
+            !expanded.contains(&format!("python-py313-3.13.18-20261215-{without_exclude}/")),
+            "excluded declaration must not reuse the unexcluded slot: {expanded}"
+        );
+    }
+
+    #[test]
+    fn exclude_order_and_duplicates_do_not_change_the_slot() {
+        // Same effective exclusions, declared in a different
+        // order and with a repeat: identical expansion,
+        // because both lists are canonicalized first.
+        let a = parse_expand(
+            "name: P, version: \"1\", build: \"2\", \
+             exclude: [\"tests\", \"torch/include\", \"tests\"]",
+        )
+        .expect("first declaration expands");
+        let b = parse_expand(
+            "name: P, version: \"1\", build: \"2\", \
+             exclude: [\"torch/include\", \"tests\"]",
+        )
+        .expect("second declaration expands");
+        assert_eq!(a, b, "canonical exclusions expand identically");
+        // A bare name and its exact `./` form are different
+        // rules (any depth vs top level only) and must not
+        // collapse onto one slot.
+        let bare = parse_expand("name: P, version: \"1\", build: \"2\", exclude: [\"pip\"]")
+            .expect("bare declaration expands");
+        let exact = parse_expand("name: P, version: \"1\", build: \"2\", exclude: [\"./pip\"]")
+            .expect("exact declaration expands");
+        assert_ne!(bare, exact, "bare and exact pip must differ");
+        assert!(bare.contains("\"PYTHON_EXCLUDE_DIRS=pip\""), "{bare}");
+        assert!(exact.contains("\"PYTHON_EXCLUDE_PATHS=pip\""), "{exact}");
+    }
+
+    #[test]
+    fn rejects_bad_exclude_entries_and_duplicates() {
+        for bad in [
+            // (declaration, why it must fail)
+            (
+                "name: P, version: \"1\", build: \"2\", exclude: [\"../evil\"]",
+                "dot-dot segments escape site-packages",
+            ),
+            (
+                "name: P, version: \"1\", build: \"2\", exclude: [\"/abs\"]",
+                "leading slash is not site-packages-relative",
+            ),
+            (
+                "name: P, version: \"1\", build: \"2\", exclude: [\"a//b\"]",
+                "doubled slash names an empty segment",
+            ),
+            (
+                "name: P, version: \"1\", build: \"2\", exclude: [\"a,b\"]",
+                "commas would split the joined build arg",
+            ),
+            (
+                "name: P, version: \"1\", build: \"2\", exclude: [\"a;b\"]",
+                "shell metacharacters are rejected",
+            ),
+            (
+                "name: P, version: \"1\", build: \"2\", exclude: [\"*\"]",
+                "entries are literal names, not globs: `*` would be a find pattern for dirs and a literal filename for paths",
+            ),
+            (
+                "name: P, version: \"1\", build: \"2\", exclude: [\"*.pyc\"]",
+                "glob patterns are rejected everywhere",
+            ),
+            (
+                "name: P, version: \"1\", build: \"2\", exclude: [\"torch/*\"]",
+                "glob segments in paths are rejected",
+            ),
+            (
+                "name: P, version: \"1\", build: \"2\", exclude: [\"-bad\"]",
+                "option-shaped segments are rejected",
+            ),
+            (
+                "name: P, version: \"1\", build: \"2\", exclude: [\"a/-b\"]",
+                "option-shaped path segments are rejected",
+            ),
+            (
+                "name: P, version: \"1\", build: \"2\", exclude: [\"./../evil\"]",
+                "the exact prefix does not smuggle dot-dot segments",
+            ),
+            (
+                "name: P, version: \"1\", build: \"2\", exclude: [\"./\"]",
+                "a bare exact prefix names nothing",
+            ),
+            (
+                "name: P, version: \"1\", build: \"2\", exclude: [\"a/./b\"]",
+                "dot segments inside a path are rejected",
+            ),
+            (
+                "name: P, version: \"1\", build: \"2\", exclude: [\"tests\"], exclude: [\"test\"]",
+                "duplicate exclude field",
+            ),
+        ] {
+            assert!(
+                parse_expand(bad.0).is_err(),
+                "{} must be rejected: {}",
+                bad.1,
+                bad.0
+            );
+        }
     }
 
     #[test]
@@ -439,11 +733,17 @@ mod tests {
         .expect("worker declaration expands");
         let web_slot = format!(
             "container-artifacts/python-py313web-3.13.18-20261215-{}/{{{{ env:OXDOCK_PYTHON_TRIPLE }}}}",
-            packages_digest(&["flask==3.1.0".to_string()])
+            slot_digest(&[
+                "flask==3.1.0".to_string(),
+                "exclude_dirs:__pycache__,test,tests".to_string()
+            ])
         );
         let worker_slot = format!(
             "container-artifacts/python-py313worker-3.13.18-20261215-{}/{{{{ env:OXDOCK_PYTHON_TRIPLE }}}}",
-            packages_digest(&["requests==2.32.3".to_string()])
+            slot_digest(&[
+                "requests==2.32.3".to_string(),
+                "exclude_dirs:__pycache__,test,tests".to_string()
+            ])
         );
         assert!(web.contains(web_slot.as_str()), "web slot: {web}");
         assert!(
@@ -476,11 +776,17 @@ mod tests {
         .expect("requests declaration expands");
         let flask_slot = format!(
             "python-py313-3.13.18-20261215-{}",
-            packages_digest(&["flask==3.1.0".to_string()])
+            slot_digest(&[
+                "flask==3.1.0".to_string(),
+                "exclude_dirs:__pycache__,test,tests".to_string()
+            ])
         );
         let requests_slot = format!(
             "python-py313-3.13.18-20261215-{}",
-            packages_digest(&["requests==2.32.3".to_string()])
+            slot_digest(&[
+                "requests==2.32.3".to_string(),
+                "exclude_dirs:__pycache__,test,tests".to_string()
+            ])
         );
         assert!(flask.contains(flask_slot.as_str()), "flask: {flask}");
         assert!(!flask.contains(requests_slot.as_str()), "flask: {flask}");
@@ -499,23 +805,23 @@ mod tests {
         let expanded = parse_expand("name: r#type, version: \"3.13.18\", build: \"20261215\"")
             .expect("raw-ident declaration expands");
         assert!(
-            expanded.contains("python-type-3.13.18-20261215/"),
-            "slot uses the unrawed name: {expanded}"
+            expanded.contains("python-type-3.13.18-20261215-"),
+            "slot uses the unrawed name (plus the default-exclude digest): {expanded}"
         );
         assert!(!expanded.contains("python-r#type"), "slot: {expanded}");
     }
 
     #[test]
-    fn packages_digest_is_always_twelve_hex_digits() {
+    fn slot_digest_is_always_twelve_hex_digits() {
         // The masked format is fixed-width: no package list
-        // (including the empty one) may render 13–16 digits.
+        // (including the empty one) may render 13-16 digits.
         for packages in [
             Vec::<String>::new(),
             vec!["flask==3.1.0".to_string()],
             vec!["orjson==3.13.0".to_string(), "msgpack==1.2.4".to_string()],
             vec!["a-long-package-name==1.2.3.4.5".to_string()],
         ] {
-            let digest = packages_digest(&packages);
+            let digest = slot_digest(&packages);
             assert_eq!(digest.len(), 12, "{packages:?} -> {digest}");
             assert!(
                 digest.chars().all(|c| c.is_ascii_hexdigit()),
@@ -654,5 +960,202 @@ mod tests {
             parse_expand("name: Py313, name: Py312, version: \"3.13.18\", build: \"20261215\"")
                 .expect_err("duplicate name must fail");
         assert!(duplicate.to_string().contains("duplicate `name` field"));
+    }
+
+    /// Executes the Dockerfile prune block against synthetic
+    /// trees. The block is extracted verbatim from the
+    /// canonical Dockerfile (from the `PYTHON_EXCLUDE_*`
+    /// guard to the final tar packing line), so the test
+    /// cannot drift from what the container runs: renaming
+    /// or reshaping the block in the Dockerfile breaks the
+    /// extraction loudly instead of testing a stale copy.
+    #[cfg(unix)]
+    #[test]
+    fn dockerfile_prune_block_executes_against_a_tree() {
+        use std::fs;
+        use std::path::{Path, PathBuf};
+        use std::process::Command;
+
+        let dockerfile = fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../python-interpreter-service/embedded-app/Dockerfile"),
+        )
+        .expect("canonical Dockerfile readable");
+        let start = dockerfile
+            .find("if [ -n \"$PYTHON_EXCLUDE_DIRS$PYTHON_EXCLUDE_PATHS\" ]")
+            .expect("prune block start in Dockerfile");
+        let rest = &dockerfile[start..];
+        let end = rest
+            .find("&& (cd /src/python")
+            .expect("prune block end in Dockerfile");
+        // Extraction:
+        // - Slice: `PYTHON_EXCLUDE_*` guard to
+        //   `&& (cd /src/python`.
+        // - Trim: trailing whitespace, then the single
+        //   trailing `\` continuation.
+        // - Assert: no `#` comment lines in the slice
+        //   (Docker strips those before `/bin/sh -c`).
+        // - Run: untouched `\`-continued text, so the
+        //   `&&` chain propagates failures exactly as in
+        //   the container.
+        let mut script = rest[..end].trim_end().to_string();
+        if let Some(stripped) = script.strip_suffix('\\') {
+            script = stripped.trim_end().to_string();
+        }
+        assert!(
+            !script
+                .lines()
+                .any(|line| line.trim_start().starts_with('#')),
+            "prune block must contain no comment lines"
+        );
+
+        fn write_file(path: &Path) {
+            fs::create_dir_all(path.parent().expect("parent")).expect("mkdirs");
+            fs::write(path, b"x").expect("write file");
+        }
+        fn run_prune(
+            script: &str,
+            site_packages: &Path,
+            dirs: &str,
+            paths: &str,
+        ) -> std::process::ExitStatus {
+            Command::new("sh")
+                .arg("-c")
+                .arg(script)
+                .env("SITE_PACKAGES", site_packages)
+                .env("PYTHON_EXCLUDE_DIRS", dirs)
+                .env("PYTHON_EXCLUDE_PATHS", paths)
+                .status()
+                .expect("sh runs the prune block")
+        }
+        fn site_packages(root: &Path) -> PathBuf {
+            root.join("python/lib/python3.13/site-packages")
+        }
+        fn fresh_root(label: &str) -> PathBuf {
+            // Canonicalized so no component of the path is
+            // itself a symlink (macOS temp dirs sit behind
+            // the /var symlink), which the prune block's
+            // ancestor walk would rightly reject.
+            let root = fs::canonicalize(std::env::temp_dir())
+                .expect("temp dir")
+                .join(format!(
+                    "embed-python-prune-test-{}-{label}",
+                    std::process::id()
+                ));
+            let _ = fs::remove_dir_all(&root);
+            fs::create_dir_all(&root).expect("fresh root");
+            root
+        }
+
+        // Recursive dirs pruning: matching directories at
+        // depth 1 and deeper go; regular files that merely
+        // share the basename stay.
+        let root = fresh_root("dirs");
+        let sp = site_packages(&root);
+        write_file(&sp.join("tests/top.py"));
+        write_file(&sp.join("pkg/tests/nested.py"));
+        write_file(&sp.join("pkg/__pycache__/x.pyc"));
+        write_file(&sp.join("other/tests"));
+        write_file(&sp.join("__pycache__"));
+        let status = run_prune(&script, &sp, "tests,__pycache__", "");
+        assert!(status.success(), "dirs prune succeeds");
+        assert!(!sp.join("tests").exists(), "top-level tests dir pruned");
+        assert!(!sp.join("pkg/tests").exists(), "nested tests dir pruned");
+        assert!(
+            !sp.join("pkg/__pycache__").exists(),
+            "nested __pycache__ dir pruned"
+        );
+        assert!(
+            sp.join("other/tests").is_file(),
+            "regular file named tests preserved"
+        );
+        assert!(
+            sp.join("__pycache__").is_file(),
+            "regular file named __pycache__ preserved"
+        );
+        let _ = fs::remove_dir_all(&root);
+
+        // Exact paths: top-level file, top-level directory
+        // only (nested namesake survives), nested path.
+        let root = fresh_root("paths");
+        let sp = site_packages(&root);
+        write_file(&sp.join("six.py"));
+        write_file(&sp.join("pip/__init__.py"));
+        write_file(&sp.join("foo/pip/x.py"));
+        write_file(&sp.join("torch/include/h.h"));
+        write_file(&sp.join("torch/lib.so"));
+        let status = run_prune(&script, &sp, "", "six.py,pip,torch/include");
+        assert!(status.success(), "paths prune succeeds");
+        assert!(!sp.join("six.py").exists(), "top-level file removed");
+        assert!(!sp.join("pip").exists(), "top-level pip directory removed");
+        assert!(
+            sp.join("foo/pip/x.py").is_file(),
+            "nested pip directory preserved"
+        );
+        assert!(!sp.join("torch/include").exists(), "nested path removed");
+        assert!(sp.join("torch/lib.so").is_file(), "sibling file preserved");
+        let _ = fs::remove_dir_all(&root);
+
+        // A path crossing an intermediate symlink aborts
+        // non-zero and leaves the symlink target intact.
+        let root = fresh_root("symlink-path");
+        let sp = site_packages(&root);
+        let outside = root.join("outside");
+        write_file(&sp.join("keep.py"));
+        write_file(&outside.join("evil/keep.txt"));
+        std::os::unix::fs::symlink(&outside, sp.join("linkdir")).expect("symlink");
+        let status = run_prune(&script, &sp, "", "linkdir/evil");
+        assert!(!status.success(), "symlink-crossing path must abort");
+        assert!(
+            outside.join("evil/keep.txt").is_file(),
+            "symlink target intact"
+        );
+        let _ = fs::remove_dir_all(&root);
+
+        // A symlinked ancestor of site-packages itself also
+        // aborts (find would otherwise silently skip the
+        // whole dirs prune, and rm would delete through it).
+        // Paths are empty here: also covers failure
+        // propagation, so a later empty `if` cannot mask
+        // this exit status.
+        let root = fresh_root("symlink-ancestor");
+        let real = root.join("real/python3.13");
+        let real_sp = real.join("site-packages");
+        write_file(&real_sp.join("tests/f.py"));
+        let lib = root.join("python/lib");
+        fs::create_dir_all(&lib).expect("lib dir");
+        std::os::unix::fs::symlink(&real, lib.join("python3.13")).expect("ancestor symlink");
+        let sp = site_packages(&root);
+        let status = run_prune(&script, &sp, "tests", "");
+        assert!(!status.success(), "symlinked ancestor must abort");
+        assert!(
+            real_sp.join("tests/f.py").is_file(),
+            "prune target behind ancestor symlink intact"
+        );
+        let _ = fs::remove_dir_all(&root);
+
+        // Dangling symlink at site-packages itself: a
+        // `-d`-only guard would skip pruning silently, so
+        // the `-L` arm must enter the walk and abort.
+        let root = fresh_root("dangling");
+        let sp = site_packages(&root);
+        fs::create_dir_all(sp.parent().expect("parent")).expect("mkdirs");
+        std::os::unix::fs::symlink(root.join("no-such-target"), &sp).expect("dangling symlink");
+        let status = run_prune(&script, &sp, "tests", "");
+        assert!(
+            !status.success(),
+            "dangling site-packages symlink must abort"
+        );
+        assert!(sp.is_symlink(), "dangling symlink left in place");
+        let _ = fs::remove_dir_all(&root);
+
+        // Stdlib-only shape: no packages installed and no
+        // site-packages at all. The guard skips pruning and
+        // the block still succeeds.
+        let root = fresh_root("missing");
+        let sp = site_packages(&root);
+        let status = run_prune(&script, &sp, "tests,test,__pycache__", "");
+        assert!(status.success(), "missing site-packages is skipped");
+        let _ = fs::remove_dir_all(&root);
     }
 }

@@ -17,7 +17,7 @@ type to `instantiate`. Declare a second asset alongside
 the first to embed two versions in one binary.
 
 Your app code stays yours: this crate contains no application
-code at all. See [`examples/python/`](../../../../examples/python/README.md)
+code at all. See [`examples/python/`]({{ $global.workspace_url }}/blob/main/examples/python/README.md)
 for a complete runnable version.
 
 ## Use it
@@ -90,6 +90,53 @@ embed_python! {
   and publish the triple with `publish_python_triple` (see the
   crate docs).
 
+### Leaving bundled weight out (`exclude`)
+
+Wheels ship more than runtime needs: test suites, C++
+headers, `__pycache__`, and all of it inflates the embedded
+tarball. The optional `exclude` field is your explicit list
+of things *not* to keep from the bundle, applied literally
+in the container; nothing is inferred:
+
+```rust,ignore
+embed_python! {
+    name: Py313,
+    version: "<version>",
+    build: "<build>",
+    packages: ["mteb==2.28.22", "openai==2.54.0"],
+    exclude: ["tests", "test", "__pycache__", "torch/include", "./pip"],
+}
+```
+
+- An entry without `/` names a directory deleted at any
+  depth under site-packages (`tests`).
+- An entry with `/` is a site-packages-relative path
+  deleted exactly (`torch/include` removes only that
+  directory). A leading `./` also denotes an exact path,
+  for top-level files and directories (`./six.py`,
+  `./pip`). Excluding `./pip` leaves its `.dist-info`
+  directory behind unless you exclude that exact path
+  too.
+- Entries are literal (no globs), validated at
+  macro-expansion time (no whitespace, commas, shell
+  metacharacters, `*`, or `-`-led segments), and ride
+  comma-joined build args (`PYTHON_EXCLUDE_DIRS` /
+  `PYTHON_EXCLUDE_PATHS`). A path crossing a symlink is
+  rejected in the container instead of deleting through
+  it.
+- The staging-slot digest covers `exclude` as well as
+  `packages`, so declarations differing only in
+  exclusions stage in disjoint slots. Exclude entry
+  order and duplicates are canonicalized away first.
+- List only what nothing imports at runtime: the macro
+  cannot know whether some package reads its own test data
+  at runtime. This is configuration, not detection.
+- Omitted entirely, `exclude` defaults to
+  `["tests", "test", "__pycache__"]`. An explicit list
+  replaces that default exactly: repeat the defaults if
+  you want them alongside your own entries, or pass
+  `exclude: []` to disable exclusions altogether.
+
 ## Good to know
 
 - The version pair is the `version` / `build` fields of
@@ -106,11 +153,12 @@ embed_python! {
   hashes differently. The container verifies the
   download against its triple's entry before unpacking.
 - Per-triple builds are staged under your crate's
-  `container-artifacts/python-<name>-<version>-<build>[-<packages-digest>]/<triple>/`,
+  `container-artifacts/python-<name>-<version>-<build>[-<digest>]/<triple>/`,
   with `<name>` the lowercased asset name, so
   cross-compiling for Windows/macOS/Linux from one
-  machine works and same-version declarations with
-  different package sets stay in disjoint slots. Keep
+  machine works and same-version declarations with different
+  package sets (or different `exclude` lists) stay in
+  disjoint slots. Keep
   every declaration's staging slot disjoint from the
   others (for example an `app` slot beside the
   `python-...` slot): embeds gather recursively, so a
@@ -122,7 +170,7 @@ embed_python! {
   cache, by design.
 - Shipping a crate that declares a Python asset to crates.io
   needs its staged tree
-  (`container-artifacts/python-<name>-<version>-<build>[-<packages-digest>]/<triple>`,
+  (`container-artifacts/python-<name>-<version>-<build>[-<digest>]/<triple>`,
   with `<name>` the lowercased asset name) force-included
   like other embeds (see the main README's publishing
   section); the tarball is too large for a plain git commit

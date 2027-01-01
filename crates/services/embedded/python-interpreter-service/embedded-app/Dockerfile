@@ -9,6 +9,16 @@ ARG PYTHON_TRIPLE
 # Comma-separated requirement list (commas become spaces
 # for uv), empty for a stdlib-only tree.
 ARG PYTHON_PACKAGES=""
+# Explicit exclusions (see embed_python!'s `exclude`
+# field), applied literally before repacking:
+# directory names deleted at any depth under site-packages,
+# and site-packages-relative paths deleted exactly. Both
+# comma-separated literal names (no globs), empty for no
+# exclusions. Nothing is inferred beyond these two lists,
+# and any symlink in the site-packages path or an excluded
+# path is rejected instead of deleting through it.
+ARG PYTHON_EXCLUDE_DIRS=""
+ARG PYTHON_EXCLUDE_PATHS=""
 # Optional SHA-256 of the CPython archive; when set, the
 # download is verified against it before unpacking.
 ARG PYTHON_SHA256=""
@@ -43,6 +53,11 @@ RUN : "${PYTHON_VERSION:?PYTHON_VERSION build arg is required}" \
  && if [ -n "$PYTHON_SHA256" ]; then echo "${PYTHON_SHA256}  /tmp/python.tar.gz" | sha256sum -c -; fi \
  && mkdir -p /src \
  && tar -xzf /tmp/python.tar.gz -C /src \
+ && PY_MINOR="${PYTHON_VERSION%.*}" \
+ && case "$PYTHON_TRIPLE" in \
+      *pc-windows-*) SITE_PACKAGES="/src/python/Lib/site-packages" ;; \
+      *) SITE_PACKAGES="/src/python/lib/python${PY_MINOR}/site-packages" ;; \
+    esac \
  && if [ -n "$PYTHON_PACKAGES" ]; then \
       case "$(uname -m)" in \
         x86_64) UV_ARCH=x86_64; UV_SHA256=$UV_SHA256_X86_64 ;; \
@@ -53,14 +68,33 @@ RUN : "${PYTHON_VERSION:?PYTHON_VERSION build arg is required}" \
       && echo "${UV_SHA256}  /tmp/uv.tar.gz" | sha256sum -c - \
       && mkdir -p /tmp/uvbin \
       && tar -xzf /tmp/uv.tar.gz -C /tmp/uvbin --strip-components=1 \
-      && PY_MINOR="${PYTHON_VERSION%.*}" \
-      && case "$PYTHON_TRIPLE" in \
-           *pc-windows-*) SITE_PACKAGES="/src/python/Lib/site-packages" ;; \
-           *) SITE_PACKAGES="/src/python/lib/python${PY_MINOR}/site-packages" ;; \
-         esac \
       && mkdir -p "$SITE_PACKAGES" \
       && PACKAGES=$(printf %s "$PYTHON_PACKAGES" | tr "," " ") \
       && (set -f; /tmp/uvbin/uv pip install --python-platform "$PYTHON_TRIPLE" --python-version "$PY_MINOR" --only-binary :all: --target "$SITE_PACKAGES" -- $PACKAGES) \
+    ; fi \
+ && if [ -n "$PYTHON_EXCLUDE_DIRS$PYTHON_EXCLUDE_PATHS" ] && { [ -d "$SITE_PACKAGES" ] || [ -L "$SITE_PACKAGES" ]; }; then \
+      (set -f; IFS=/; cur=""; \
+      for comp in $SITE_PACKAGES; do \
+        if [ -n "$comp" ]; then \
+          cur="$cur/$comp"; \
+          if [ -L "$cur" ]; then echo "site-packages path component $cur is a symlink, refusing to prune through it" >&2; exit 1; fi; \
+        fi; \
+      done) \
+      && if [ -n "$PYTHON_EXCLUDE_DIRS" ]; then \
+           (set -f; PRED=""; \
+           for d in $(printf %s "$PYTHON_EXCLUDE_DIRS" | tr "," " "); do PRED="$PRED -o -name $d"; done; \
+           find "$SITE_PACKAGES" -mindepth 1 -type d \( ${PRED# -o } \) -prune -exec rm -rf {} +); \
+         fi \
+      && if [ -n "$PYTHON_EXCLUDE_PATHS" ]; then \
+           (set -f; for p in $(printf %s "$PYTHON_EXCLUDE_PATHS" | tr "," " "); do \
+             target="$SITE_PACKAGES"; rest=$p; \
+             while [ "$rest" != "${rest#*/}" ]; do \
+               comp=${rest%%/*}; rest=${rest#*/}; target="$target/$comp"; \
+               if [ -L "$target" ]; then echo "exclude path $p crosses symlink $target, refusing to delete through it" >&2; exit 1; fi; \
+             done; \
+             rm -rf "$SITE_PACKAGES/$p"; \
+           done); \
+         fi \
     ; fi \
  && (cd /src/python && find . -mindepth 1 -maxdepth 1 -printf '%f\0' | tar --null -T - -czf /python.tar.gz)
 
