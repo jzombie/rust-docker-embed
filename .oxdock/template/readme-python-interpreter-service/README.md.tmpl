@@ -53,7 +53,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 write your script there (the example writes its embedded
 `app.py` next to the interpreter) and pass its path to
 `run`/`spawn`. Arguments after `--` in your own CLI are forwarded
-to the script as-is.
+to the script as-is. When a script needs configuration, prefer
+`run_with_env`/`spawn_with_env` over argv for anything sensitive:
+their `env` entries land in the child process environment only,
+never in the host process environment or the script's argv.
 
 ## Adding Python packages
 
