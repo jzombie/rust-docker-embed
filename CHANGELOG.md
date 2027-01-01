@@ -10,6 +10,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/) and this 
 
 - **`embed_python!` gains an explicit `exclude` list.** Entries name bundled things to leave out of the embedded tree, applied literally in the container: a bare entry (`tests`, `__pycache__`) deletes directories of that name at any depth under site-packages, an entry with `/` (`torch/include`) deletes that exact site-packages-relative path, and a leading `./` (`./pip`, `./six.py`) also denotes an exact path, for top-level files and directories. Nothing is inferred and no package names are hard-coded: the list is configuration, for leaving out dead weight (test suites, headers) that nothing imports at runtime. Entries are literal (no globs), validated at expansion time, ride `PYTHON_EXCLUDE_DIRS`/`PYTHON_EXCLUDE_PATHS` build args, and are covered by the staging-slot digest after canonicalization (entry order and duplicates do not affect the slot). Omitted, `exclude` defaults to `["tests", "test", "__pycache__"]`; an explicit list replaces the default exactly (`[]` disables). The macros crate's rustdoc now renders its README instead of duplicating field documentation in `lib.rs`.
 
+## [0.2.1-alpha] - 2026-12-29
+
+### Changed
+
+- Internal tooling update.
+
 ## [0.2.0-alpha] - 2026-12-28
 
 ### Added

@@ -35,7 +35,6 @@ IMPORT [STD]
 INHERIT_ENV [
   OXDOCK_WORKSPACE_ROOT
 ]
-IMPORT ["../lib/cargo_workspace.oxfile" AS CARGO_WORKSPACE]
 WORKSPACE LOCAL
 WORKDIR "{{ env:OXDOCK_WORKSPACE_ROOT }}"
 
@@ -52,10 +51,10 @@ TYPE TARGET_FILE = MAP<
 TYPE NAME_VALUES = MAP<
   name: STRING
 >
-# Member directories come from the shared helper (see
-# cargo_workspace.oxfile): glob entries expand and the root
-# package is included even when `members` omits ".".
-LET $members: LIST<STRING> = CARGO_WORKSPACE::MEMBER_DIRS()
+# Member directories come from STD `CARGO_WORKSPACE_MEMBERS`:
+# glob entries expand and the root package is included even
+# when `members` omits ".".
+LET $members: LIST<STRING> = CARGO_WORKSPACE_MEMBERS()
 LET $target_files: LIST<STRING> = GLOB(".oxdock/template/*/target.json")
 FOR $member: STRING IN $members {
   LET $member_dir: STRING = $member

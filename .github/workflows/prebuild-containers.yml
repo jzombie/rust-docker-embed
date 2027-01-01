@@ -35,10 +35,10 @@ jobs:
           ref: ${{ inputs.ref }}
 
       - name: Install OxDock
-        uses: jzombie/rust-oxdock@v0.61.0-alpha
+        uses: jzombie/rust-oxdock@v0.62.0-alpha
         with:
           product: oxdock
-          version: v0.61.0-alpha
+          version: v0.62.0-alpha
 
       - name: Discover prebuild legs
         id: discover
@@ -73,10 +73,10 @@ jobs:
             linux-cargo-registry-
 
       - name: Install OxDock
-        uses: jzombie/rust-oxdock@v0.61.0-alpha
+        uses: jzombie/rust-oxdock@v0.62.0-alpha
         with:
           product: oxdock
-          version: v0.61.0-alpha
+          version: v0.62.0-alpha
 
       - name: Build container staging (leg)
         env:
@@ -105,10 +105,10 @@ jobs:
           ref: ${{ inputs.ref }}
 
       - name: Install OxDock
-        uses: jzombie/rust-oxdock@v0.61.0-alpha
+        uses: jzombie/rust-oxdock@v0.62.0-alpha
         with:
           product: oxdock
-          version: v0.61.0-alpha
+          version: v0.62.0-alpha
 
       - name: Download leg staging
         uses: actions/download-artifact@v8
