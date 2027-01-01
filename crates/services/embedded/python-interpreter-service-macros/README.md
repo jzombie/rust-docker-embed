@@ -25,7 +25,7 @@ embed_python! {
     version: "<version>",
     build: "<build>",
     packages: ["flask==3.1.0"],
-    exclude: ["tests", "__pycache__", "torch/include"],
+    exclude: ["**/tests", "**/__pycache__", "torch/include"],
     sha256: { "x86_64-unknown-linux-gnu": "<hex>" },
 }
 ```
@@ -39,15 +39,16 @@ embed_python! {
   anything else at expansion time.
 - `exclude` (optional): explicit list of bundled things
   to leave out of the tree, applied literally in the
-  container. A bare entry names a directory deleted at
-  any depth under site-packages (`tests`); an entry with
-  `/` is a site-packages-relative path deleted exactly
-  (`torch/include`). A leading `./` also denotes an
-  exact path (`./pip`, `./six.py`): its `.dist-info`
-  directory remains unless excluded by exact path too.
-  Entries are literal (no globs). Nothing is inferred:
-  list only what nothing imports at runtime. Omitted, it
-  defaults to `["tests", "test", "__pycache__"]`; an
+  container as site-packages-relative glob patterns. One
+  rule for every entry: patterns anchor at site-packages,
+  so `pip` is top-level only and `torch/include` that
+  exact path, while `**` as a whole segment matches at
+  any depth (`**/tests`). `*`, `?`, and `[...]` work as
+  in standard globs, so metadata directories can be named
+  by shape (`pip-*.dist-info`) instead of exact versions.
+  Nothing is inferred: list only what nothing imports at
+  runtime. Omitted, it defaults to
+  `["**/tests", "**/test", "**/__pycache__"]`; an
   explicit list replaces that default exactly (`[]`
   disables exclusions). Exclude entry order and
   duplicates do not affect the staging slot. See the
@@ -63,8 +64,9 @@ stages under
 `container-artifacts/python-<name>-<version>-<build>[-<digest>]/<triple>/`
 (the digest suffix appears when `packages` is non-empty
 or the effective `exclude` list is non-empty; omitted
-`exclude` defaults to the test/`__pycache__` directories
-so it counts too, while explicit `exclude: []` with no
+`exclude` defaults to the `**/tests`, `**/test`, and
+`**/__pycache__` globs so it counts too, while explicit
+`exclude: []` with no
 packages keeps the unsuffixed slot),
 with the triple published by your `build.rs`. See the
 [python example](https://github.com/jzombie/rust-docker-embed/blob/main/examples/python/README.md) for

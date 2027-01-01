@@ -13,15 +13,15 @@
 //! `packages` list (standard requirement strings, resolved
 //! per target triple at build time).
 //!
-//! `exclude` leaves bundled weight out: bare entries
-//! name directories deleted at any depth under
-//! site-packages; entries with `/` or a `./` prefix are
-//! exact site-packages-relative paths. Entries are
-//! literal only, and a path crossing a symlink is
-//! rejected. Omitted, `exclude` defaults to
-//! `["tests", "test", "__pycache__"]`; `exclude: []`
-//! disables it. Exclusions join `packages` in the
-//! staging-slot digest (`[-<digest>]` suffix).
+//! `exclude` leaves bundled weight out: entries are
+//! site-packages-relative glob patterns anchored at
+//! site-packages (`pip` is top-level only, `**/tests`
+//! matches at any depth; `*`, `?`, and `[...]` work as
+//! in standard globs). Omitted, `exclude` defaults to
+//! `["**/tests", "**/test", "**/__pycache__"]`;
+//! `exclude: []` disables it. Exclusions join
+//! `packages` in the staging-slot digest
+//! (`[-<digest>]` suffix).
 //!
 //! To customize the build steps beyond that, declare a
 //! generic `docker_embed!` asset against your own container
@@ -70,7 +70,7 @@ pub mod constants;
 
 pub use constants::SUPPORTED_PYTHON_TRIPLES;
 
-use constants::CONTAINER_DOCKERFILE;
+use constants::{CONTAINER_DOCKERFILE, CONTAINER_SETUP_OXFILE};
 
 #[cfg(test)]
 use docker_embed_extras::{flate2, tar};
@@ -81,11 +81,11 @@ use docker_embed_extras::{flate2, tar};
 ///
 /// Call this from your `build.rs` (build-depending on this
 /// crate). It:
-/// - writes this crate's `embedded-app/Dockerfile` to
-///   `container-python/Dockerfile` in your crate root,
-///   rewriting only when the content changed, removes any
-///   other entries in `container-python/`, and emits the
-///   rerun directives that refresh it when it does;
+/// - writes this crate's `embedded-app/Dockerfile` and
+///   `embedded-app/setup.oxfile` to `container-python/` in
+///   your crate root, rewriting only when the content
+///   changed, removes any other entries there, and emits
+///   the rerun directives that refresh them when they do;
 /// - watches both `container-python/Dockerfile` (in-place
 ///   edits) and `container-python/` (new files) via
 ///   `docker_embed::watch`; Cargo's directory watch tracks
@@ -116,14 +116,14 @@ pub fn prepare_python_container() -> io::Result<PathBuf> {
     Ok(dest_dir)
 }
 
-/// Write the canonical Dockerfile into `dest_dir` and
-/// remove every other entry there. Returns the
-/// Dockerfile path. LF-normalized: the generated file
-/// is a fingerprint input, so a CRLF checkout (or a
-/// CRLF file left by an older helper version) must not
-/// change it away from the LF canonical content every
+/// Write the canonical Dockerfile and setup script into
+/// `dest_dir` and remove every other entry there. Returns
+/// the Dockerfile path. LF-normalized: the generated files
+/// are fingerprint inputs, so a CRLF checkout (or a CRLF
+/// file left by an older helper version) must not change
+/// them away from the LF canonical content every
 /// platform's staging was built or vendored with. The
-/// managed context holds exactly one file: stray
+/// managed context holds exactly these two files: stray
 /// entries would pollute the Docker context fingerprint.
 fn materialize_python_container(dest_dir: &Path) -> io::Result<PathBuf> {
     let dest = dest_dir.join("Dockerfile");
@@ -132,9 +132,16 @@ fn materialize_python_container(dest_dir: &Path) -> io::Result<PathBuf> {
         fs::create_dir_all(dest_dir)?;
         fs::write(&dest, &canonical)?;
     }
+    let setup_dest = dest_dir.join("setup.oxfile");
+    let canonical_setup: Vec<u8> = LineEnding::normalize(CONTAINER_SETUP_OXFILE).into_bytes();
+    if fs::read(&setup_dest).ok().as_deref() != Some(canonical_setup.as_slice()) {
+        fs::create_dir_all(dest_dir)?;
+        fs::write(&setup_dest, &canonical_setup)?;
+    }
     if let Ok(entries) = fs::read_dir(dest_dir) {
         for entry in entries.flatten() {
-            if entry.file_name() != "Dockerfile" {
+            let name = entry.file_name();
+            if name != "Dockerfile" && name != "setup.oxfile" {
                 let path = entry.path();
                 if path.is_dir() {
                     let _ = fs::remove_dir_all(&path);
@@ -826,7 +833,19 @@ mod tests {
             .map(|entry| entry.file_name())
             .collect();
         names.sort();
-        assert_eq!(names, vec![std::ffi::OsString::from("Dockerfile")]);
+        assert_eq!(
+            names,
+            vec![
+                std::ffi::OsString::from("Dockerfile"),
+                std::ffi::OsString::from("setup.oxfile")
+            ]
+        );
+        let written_setup = fs::read(dest_dir.join("setup.oxfile")).expect("read setup.oxfile");
+        let canonical_setup: Vec<u8> = LineEnding::normalize(CONTAINER_SETUP_OXFILE).into_bytes();
+        assert_eq!(
+            written_setup, canonical_setup,
+            "setup.oxfile must be LF-canonical"
+        );
 
         // Idempotent: a second run leaves the same file.
         materialize_python_container(&dest_dir).expect("materialize again");

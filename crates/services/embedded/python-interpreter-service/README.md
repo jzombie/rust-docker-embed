@@ -113,26 +113,31 @@ embed_python! {
     version: "<version>",
     build: "<build>",
     packages: ["mteb==2.28.22", "openai==2.54.0"],
-    exclude: ["tests", "test", "__pycache__", "torch/include", "./pip"],
+    exclude: ["**/tests", "**/test", "**/__pycache__", "torch/include", "pip", "pip-*.dist-info"],
 }
 ```
 
-- An entry without `/` names a directory deleted at any
-  depth under site-packages (`tests`).
-- An entry with `/` is a site-packages-relative path
-  deleted exactly (`torch/include` removes only that
-  directory). A leading `./` also denotes an exact path,
-  for top-level files and directories (`./six.py`,
-  `./pip`). Excluding `./pip` leaves its `.dist-info`
-  directory behind unless you exclude that exact path
-  too.
-- Entries are literal (no globs), validated at
-  macro-expansion time (no whitespace, commas, shell
-  metacharacters, `*`, or `-`-led segments), and ride
-  comma-joined build args (`PYTHON_EXCLUDE_DIRS` /
-  `PYTHON_EXCLUDE_PATHS`). A path crossing a symlink is
-  rejected in the container instead of deleting through
-  it.
+- Every entry is a site-packages-relative glob pattern,
+  pruned in the container by the pinned OxDock binary
+  (bootstrapped for every build, checksum-verified
+  against the release `SHA256SUMS`, to run the whole
+  setup script). One rule: patterns anchor at
+  site-packages, so `pip` removes only the top-level
+  package and `torch/include` only that path, while `**`
+  as a whole segment matches at any depth (`**/tests`
+  removes every `tests` directory or file). `*`, `?`,
+  and `[...]` work as in standard globs, so metadata
+  directories can be named by shape (`pip-*.dist-info`)
+  instead of exact versions.
+- Patterns are validated at macro-expansion time (no
+  leading `/`, no `.` or `..` segments, no commas or
+  whitespace, `**` only as a whole segment, balanced
+  `[...]` classes) and ride one comma-joined build arg
+  (`PYTHON_EXCLUDE`). No `./` sigil and no split
+  directory/path lists: depth is spelled with `**` or
+  left out. A pattern crossing a symlink aborts the
+  build instead of deleting through it, via OxDock's
+  guarded workspace.
 - The staging-slot digest covers `exclude` as well as
   `packages`, so declarations differing only in
   exclusions stage in disjoint slots. Exclude entry
@@ -141,7 +146,8 @@ embed_python! {
   cannot know whether some package reads its own test data
   at runtime. This is configuration, not detection.
 - Omitted entirely, `exclude` defaults to
-  `["tests", "test", "__pycache__"]`. An explicit list
+  `["**/tests", "**/test", "**/__pycache__"]`. An
+  explicit list
   replaces that default exactly: repeat the defaults if
   you want them alongside your own entries, or pass
   `exclude: []` to disable exclusions altogether.
