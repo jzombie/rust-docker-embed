@@ -1,0 +1,104 @@
+name: Smoke release binary
+description: |
+  Builds a package with `cargo build --release` (never
+  `cargo test --release`), copies the binary alone into
+  a clean `$RUNNER_TEMP` directory with `CARGO_*`
+  variables stripped, and runs a standalone smoke driver
+  against it there: the workspace
+  `.oxdock/smoke/release-binary.oxfile` when the caller
+  carries one, otherwise this repo's copy. The driver
+  contract (`SMOKE_MODE=oneshot|server`, `SMOKE_ARGS`,
+  `SMOKE_EXPECTED_STDOUT`, server port/readiness inputs)
+  is documented at the top of that oxfile. Pair with the
+  restored prebuilt-containers staging so the release
+  build validates embeds without Docker.
+
+inputs:
+  package:
+    description: Cargo package to build with `cargo build --release -p`
+    required: true
+  bin:
+    description: Binary target name (defaults to the package name)
+    required: false
+    default: ""
+  driver:
+    description: Smoke driver oxfile (workspace-relative or absolute; empty resolves workspace copy, else this repo's)
+    required: false
+    default: ""
+  mode:
+    description: Driver mode, `oneshot` (CLI self-check) or `server` (long-lived process)
+    required: false
+    default: "oneshot"
+  args:
+    description: Extra argv for the binary (shell-split by the driver)
+    required: false
+    default: ""
+  expected_stdout:
+    description: Substring asserted in oneshot stdout or server probe body (empty skips)
+    required: false
+    default: ""
+  port_prefix_regex:
+    description: Server mode only; regex stripped from a stdout line to reveal the port digits after it (empty uses `port`)
+    required: false
+    default: ""
+  port:
+    description: Server mode only; fixed port when no `port_prefix_regex` is given
+    required: false
+    default: ""
+  ready_path:
+    description: Server mode only; HTTP path probed with curl until it answers (empty skips the probe)
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Install OxDock
+      uses: jzombie/rust-oxdock@v0.62.0-alpha
+      with:
+        product: oxdock
+        version: v0.62.0-alpha
+
+    # Values cross into the shell through env only.
+    # CARGO_* is stripped after the build, the binary runs
+    # from the isolated staging dir, and OxDock RUN
+    # children get a scrubbed env regardless.
+    - name: Build, stage, and smoke the release binary
+      shell: bash
+      env:
+        SMOKE_PACKAGE: ${{ inputs.package }}
+        SMOKE_BIN_NAME: ${{ inputs.bin }}
+        SMOKE_DRIVER_INPUT: ${{ inputs.driver }}
+        SMOKE_MODE: ${{ inputs.mode }}
+        SMOKE_ARGS: ${{ inputs.args }}
+        SMOKE_EXPECTED_STDOUT: ${{ inputs.expected_stdout }}
+        SMOKE_PORT_PREFIX_REGEX: ${{ inputs.port_prefix_regex }}
+        SMOKE_PORT: ${{ inputs.port }}
+        SMOKE_READY_PATH: ${{ inputs.ready_path }}
+        WORKSPACE_PATH: ${{ github.workspace }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        if [ -z "$SMOKE_BIN_NAME" ]; then SMOKE_BIN_NAME="$SMOKE_PACKAGE"; fi
+        cargo build --release -p "$SMOKE_PACKAGE"
+        ext=""
+        if [ "$RUNNER_OS" = "Windows" ]; then ext=".exe"; fi
+        stage="$RUNNER_TEMP/smoke-$SMOKE_BIN_NAME"
+        rm -rf "$stage"
+        mkdir -p "$stage"
+        cp "target/release/$SMOKE_BIN_NAME$ext" "$stage/"
+        if [ "$RUNNER_OS" != "Windows" ]; then chmod +x "$stage/$SMOKE_BIN_NAME$ext"; fi
+        driver="$SMOKE_DRIVER_INPUT"
+        if [ -n "$driver" ]; then
+          case "$driver" in
+            /*) ;;
+            *) driver="$WORKSPACE_PATH/$driver" ;;
+          esac
+        elif [ -f "$WORKSPACE_PATH/.oxdock/smoke/release-binary.oxfile" ]; then
+          driver="$WORKSPACE_PATH/.oxdock/smoke/release-binary.oxfile"
+        else
+          driver="$ACTION_PATH/../../../.oxdock/smoke/release-binary.oxfile"
+        fi
+        while IFS= read -r v; do unset "$v"; done < <(compgen -e | grep '^CARGO' || true)
+        cd "$stage"
+        SMOKE_BIN="$stage/$SMOKE_BIN_NAME$ext" oxdock "$driver"

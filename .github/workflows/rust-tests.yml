@@ -110,18 +110,87 @@ jobs:
           fi
           cargo test --workspace ${{ matrix.flags }} -- "${ARGS[@]}"
 
+  # Release binary execution proof:
+  #   Rule:    never `cargo test --release` (test harness
+  #            in the checkout: cfg(test) builds, CARGO_*
+  #            env, repo files present, not the artifact)
+  #   Build:   `cargo build --release` via the shared
+  #            smoke-release-binary action
+  #   Stage:   binary alone in a clean temp dir,
+  #            CARGO_* stripped, driven standalone there
+  #   Declare: `[package.metadata.docker-embed.smoke]`
+  #            in the package manifest (discovery emits
+  #            one leg per declaration; adding a binary
+  #            is a manifest table, no workflow edit)
+  #   Staging: release slot arrives with the restored
+  #            bundle (`needs: prebuild-containers`);
+  #            no leg builds containers or invokes Docker
+  release-smoke-discover:
+    name: discover release smoke legs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.discover.outputs.matrix }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install OxDock
+        uses: jzombie/rust-oxdock@v0.62.0-alpha
+        with:
+          product: oxdock
+          version: v0.62.0-alpha
+
+      - name: Discover release smoke legs
+        id: discover
+        run: oxdock .oxdock/smoke/discover.oxfile
+
+  release-smoke:
+    name: release smoke ${{ matrix.smoke.name }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    needs: [release-smoke-discover, prebuild-containers]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        smoke: ${{ fromJson(needs.release-smoke-discover.outputs.matrix) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Restore prebuilt containers
+        uses: ./.github/actions/prebuilt-containers
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Smoke standalone release binary
+        uses: ./.github/actions/smoke-release-binary
+        with:
+          package: ${{ matrix.smoke.package }}
+          bin: ${{ matrix.smoke.bin }}
+          mode: ${{ matrix.smoke.mode }}
+          args: ${{ matrix.smoke.args }}
+          expected_stdout: ${{ matrix.smoke.expected_stdout }}
+          port_prefix_regex: ${{ matrix.smoke.port_prefix_regex }}
+          port: ${{ matrix.smoke.port }}
+          ready_path: ${{ matrix.smoke.ready_path }}
+
   test:
     name: test
     runs-on: ubuntu-latest
-    needs: [test_matrix]
+    needs: [test_matrix, release-smoke]
     if: ${{ always() }}
     timeout-minutes: 5
     steps:
       - name: Evaluate matrix results
         run: |
           result="${{ needs.test_matrix.result }}"
+          smoke="${{ needs.release-smoke.result }}"
           echo "Matrix job concluded with: ${result}"
-          if [ "${result}" != "success" ]; then
+          echo "Release smoke job concluded with: ${smoke}"
+          if [ "${result}" != "success" ] || [ "${smoke}" != "success" ]; then
             exit 1
           fi
           echo "All platform combinations succeeded."

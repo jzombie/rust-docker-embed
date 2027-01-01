@@ -8,6 +8,18 @@ description = "Python stdlib HTTP app embedded via docker-embed and run by the e
 # Large platform-specific CPython bundles must not be packaged into a `.crate` upload.
 publish = false
 
+# Standalone release-binary smoke contract, discovered
+# by .oxdock/smoke/discover.oxfile in rust-tests.yml:
+# the release binary is built, staged alone, and driven
+# through its mapped endpoint (see .github/actions/
+# smoke-release-binary and .oxdock/smoke/release-binary.oxfile).
+[package.metadata.docker-embed.smoke]
+mode = "server"
+args = "-p 0:web"
+port_prefix_regex = "^mapped http://127\\.0\\.0\\.1:"
+ready_path = "/healthz"
+expected_stdout = "\"ok\":true"
+
 [dependencies]
 docker-embed = { workspace = true, features = ["net", "net-cli"] }
 docker-embed-extras = { workspace = true, features = ["cli"] }
